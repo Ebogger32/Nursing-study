@@ -229,8 +229,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;margin-top:6px}
 details.sub summary{cursor:pointer;font-weight:600;font-size:14px;padding:5px 8px;color:var(--ink)}
 details.sub .sub-body{padding:0 10px 6px 22px}
 /* drag cards in the sidebar */
-#tree .node[draggable=true]{cursor:grab}
 #tree .node.dragging{opacity:.45}
+body.dragging-cards,body.dragging-cards *{cursor:grabbing!important;user-select:none!important}
+.dragghost{position:fixed;left:0;top:0;z-index:100;pointer-events:none;background:var(--paper);border:1px solid var(--acc);border-radius:8px;padding:4px 10px;font-size:13px;box-shadow:var(--shadow);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tree .node.drop-on{background:var(--acc-soft);outline:2px dashed var(--acc);outline-offset:-2px}
 /* phones: drawer sidebar, single-column back (stored desktop layout untouched) */
 @media(max-width:760px){

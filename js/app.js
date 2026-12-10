@@ -225,7 +225,7 @@ function renderSide() {
   // tree
   const openId = UI.view.type === 'card' ? UI.view.id : null;
   const dnd = FEAT.dragCards;
-  const cardNode = (c, d) => `<div class="node ${c.id === openId ? 'active' : ''}" style="padding-left:${4 + d * 14}px" data-card="${c.id}" tabindex="0"${dnd ? ` draggable="true" data-drop="${c.classId}|${c.folderId || ''}"` : ''}>
+  const cardNode = (c, d) => `<div class="node ${c.id === openId ? 'active' : ''}" style="padding-left:${4 + d * 14}px" data-card="${c.id}" tabindex="0"${dnd ? ` data-drop="${c.classId}|${c.folderId || ''}"` : ''}>
       ${UI.selectMode ? `<input type="checkbox" data-sel="${c.id}" ${UI.selected.has(c.id) ? 'checked' : ''} aria-label="Select card">` : '<span class="tw"></span>'}
       <span class="lbl">${esc(untitled(c))}</span><button class="more" data-more="card:${c.id}" aria-label="Card options">⋯</button></div>`;
   const folderNodes = (classId, pid, d) => subfolders(classId, pid).map(f => {
@@ -244,6 +244,7 @@ function renderSide() {
     const last = q.attempts[q.attempts.length - 1];
     return `<div class="node ${UI.view.quizId === q.id ? 'active' : ''}" data-quiz="${q.id}" tabindex="0"><span class="tw"></span><span class="lbl">${q.sample ? '<span class="badge sample">Sample</span>' : ''}${esc(q.name)}</span><span class="muted" style="font-size:12px">${last ? last.score + '/' + last.total : ''}</span></div>`;
   }).join('') : `<div class="empty-side">No saved quizzes yet.</div>`;
+  if (typeof PD !== 'undefined' && PD && PD.started) markDrag();   // keep drag highlights if the tree redraws mid-drag
 }
 function sideClick(e) {
   const t = e.target;
@@ -1127,39 +1128,83 @@ function wireSubs(el, c, s) {
   });
 }
 
-/* ---------- feature: drag cards between folders in the sidebar ---------- */
-let dragIds = null, dragOpenT = null;
-function clearDrop() { $$('#tree .drop-on').forEach(n => n.classList.remove('drop-on')); clearTimeout(dragOpenT); }
-$('#tree').addEventListener('dragstart', e => {
-  const n = e.target.closest && e.target.closest('[data-card]'); if (!n || !FEAT.dragCards) return;
-  const id = n.dataset.card;
-  dragIds = UI.selectMode && UI.selected.has(id) ? [...UI.selected].filter(card) : [id];
-  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragIds.map(x => untitled(card(x))).join(', '));
-  n.classList.add('dragging');
+/* ---------- feature: drag cards between folders in the sidebar (works like File Explorer) ---------- */
+// Press on a card, drag it over a folder or class (it lights up, and a closed folder opens after a moment), let go to move it.
+// Built on plain pointer events rather than the browser's own drag and drop, so it behaves the same in every browser.
+let PD = null, suppressClick = false;
+function dropTargetAt(x, y) {
+  const el = document.elementFromPoint(x, y), n = el && el.closest('#tree [data-drop]');
+  if (!n) return null;
+  const [classId, folderId] = n.dataset.drop.split('|');
+  return { classId, folderId: folderId || null, key: n.dataset.drop, node: $(`#tree [data-toggle="${folderId || classId}"]`) || n };
+}
+function lightUp(t) { $$('#tree .drop-on').forEach(n => n.classList.remove('drop-on')); if (t) t.node.classList.add('drop-on'); }
+function markDrag() {   // after the tree redraws, put the highlights back
+  if (!PD) return;
+  $$('#tree [data-card]').forEach(n => { if (PD.ids.includes(n.dataset.card)) n.classList.add('dragging'); });
+  PD.target = dropTargetAt(PD.mx, PD.my); lightUp(PD.target);
+}
+function endDrag() {
+  if (!PD) return;
+  clearTimeout(PD.openT); cancelAnimationFrame(PD.raf);
+  if (PD.ghost) PD.ghost.parentNode && PD.ghost.parentNode.removeChild(PD.ghost);
+  document.body.classList.remove('dragging-cards');
+  $$('#tree .drop-on, #tree .dragging').forEach(n => n.classList.remove('drop-on', 'dragging'));
+  PD = null;
+}
+$('#tree').addEventListener('pointerdown', e => {
+  if (!FEAT.dragCards || e.pointerType === 'touch' || e.button !== 0) return;
+  const n = e.target.closest('[data-card]');
+  if (!n || e.target.closest('.more, input')) return;
+  PD = { id: n.dataset.card, x: e.clientX, y: e.clientY, started: false, target: null };
 });
-$('#tree').addEventListener('dragover', e => {
-  if (!dragIds) return;
-  const t = e.target.closest('[data-drop]'); if (!t) return;
-  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
-  if (t.classList.contains('drop-on')) return;
-  clearDrop(); t.classList.add('drop-on');
-  const fid = t.dataset.toggle;   // hover a closed folder for a moment to open it
-  if (fid && !S.ui.expanded[fid]) dragOpenT = setTimeout(() => { S.ui.expanded[fid] = true; renderSide(); }, 700);
+document.addEventListener('pointermove', e => {
+  if (!PD) return;
+  if (!PD.started) {
+    if (Math.hypot(e.clientX - PD.x, e.clientY - PD.y) < 6) return;
+    PD.started = true;
+    PD.ids = UI.selectMode && UI.selected.has(PD.id) ? [...UI.selected].filter(card) : [PD.id];
+    PD.ghost = document.createElement('div'); PD.ghost.className = 'dragghost';
+    PD.ghost.textContent = PD.ids.length > 1 ? `${PD.ids.length} cards` : untitled(card(PD.id));
+    document.body.appendChild(PD.ghost); document.body.classList.add('dragging-cards');
+    $$('#tree [data-card]').forEach(n => { if (PD.ids.includes(n.dataset.card)) n.classList.add('dragging'); });
+    window.getSelection()?.removeAllRanges();
+  }
+  e.preventDefault();
+  PD.mx = e.clientX; PD.my = e.clientY;
+  PD.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
+  const t = dropTargetAt(e.clientX, e.clientY);
+  if ((t && t.key) !== (PD.target && PD.target.key)) {
+    clearTimeout(PD.openT);
+    PD.target = t; lightUp(t);
+    const fid = t && (t.folderId || t.classId);
+    if (fid && !S.ui.expanded[fid]) PD.openT = setTimeout(() => { if (!PD) return; S.ui.expanded[fid] = true; renderSide(); markDrag(); }, 600);
+  }
+  // scroll the sidebar when dragging near its top or bottom edge
+  const side = $('#side'), r = side.getBoundingClientRect();
+  cancelAnimationFrame(PD.raf);
+  const edge = e.clientY < r.top + 40 ? -8 : e.clientY > r.bottom - 40 ? 8 : 0;
+  if (edge) { const step = () => { if (!PD) return; side.scrollTop += edge; PD.raf = requestAnimationFrame(step); }; PD.raf = requestAnimationFrame(step); }
 });
-$('#tree').addEventListener('dragleave', e => { const t = e.target.closest && e.target.closest('[data-drop]'); if (t && !t.contains(e.relatedTarget)) t.classList.remove('drop-on'); });
-$('#tree').addEventListener('drop', e => {
-  const t = e.target.closest('[data-drop]'); if (!dragIds || !t) return;
-  e.preventDefault(); clearDrop();
-  const [classId, folderId] = t.dataset.drop.split('|');
-  const moving = dragIds.map(card).filter(c => c && !(c.classId === classId && (c.folderId || '') === (folderId || '')));
-  dragIds = null;
-  if (!moving.length) return renderSide();
-  moving.forEach(c => { c.classId = classId; c.folderId = folderId || null; c.updated = Date.now(); });
-  S.ui.expanded[classId] = true; if (folderId) descParents(folderId).forEach(id => S.ui.expanded[id] = true);
+document.addEventListener('pointerup', e => {
+  if (!PD) return;
+  const started = PD.started, ids = PD.ids, t = started ? dropTargetAt(e.clientX, e.clientY) : null;
+  endDrag();
+  if (!started) return;
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 0);
+  if (!t) return;
+  const moving = ids.map(card).filter(c => c && !(c.classId === t.classId && (c.folderId || null) === t.folderId));
+  if (!moving.length) return;
+  moving.forEach(c => { c.classId = t.classId; c.folderId = t.folderId; c.updated = Date.now(); });
+  S.ui.expanded[t.classId] = true; if (t.folderId) descParents(t.folderId).forEach(id => S.ui.expanded[id] = true);
   save(); renderAll();
-  setStatus(`Moved ${moving.length === 1 ? '“' + untitled(moving[0]) + '”' : moving.length + ' cards'} to ${folderId ? folderPath(folderId).join(' / ') : cls(classId).name}`);
+  const where = t.folderId ? folderPath(t.folderId).join(' / ') : cls(t.classId).name;
+  setTimeout(() => setStatus(`Moved ${moving.length === 1 ? '“' + untitled(moving[0]) + '”' : moving.length + ' cards'} to ${where}`), 400);
 });
-$('#tree').addEventListener('dragend', () => { dragIds = null; clearDrop(); $$('#tree .dragging').forEach(n => n.classList.remove('dragging')); });
+document.addEventListener('pointercancel', endDrag);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && PD) endDrag(); });
+$('#side').addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
+$('#tree').addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-card]')) e.preventDefault(); });
 
 /* ---------- menus that collect the extras ---------- */
 const QUICK_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'Option+N' : 'Alt+N';
