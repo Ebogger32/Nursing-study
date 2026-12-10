@@ -6,6 +6,6 @@
    These two values are safe to publish: your data is protected by the security rules in supabase-setup.sql.
    NEVER put the "secret" or "service_role" key here. */
 window.STUDY_CONFIG = {
-  supabaseUrl: 'https://xbhtdlffikzrqdiqqhml.supabase.co/rest/v1/',
+  supabaseUrl: 'https://xbhtdlffikzrqdiqqhml.supabase.co',
   supabaseKey: 'sb_publishable_Mngv-qfNrwB6ojJiQWnYBQ_POoEcLli'
 };
