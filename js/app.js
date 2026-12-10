@@ -48,7 +48,10 @@ function allTags(classId) { const t = new Set(); S.cards.forEach(c => { if (!cla
 const cleanTag = t => t.trim().replace(/^#+/, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_]/g, '');
 const untitled = c => c.title.trim() || 'Untitled card';
 const imgsOf = s => Array.isArray(s.images) ? s.images : [];
-const hasContent = s => !!(s.body.trim() || imgsOf(s).length);
+const subsOf = s => Array.isArray(s.subs) ? s.subs : [];
+// Everything typed in a section, including its dropdowns, as plain text (search and quizzes).
+const secText = s => [s.body, ...subsOf(s).filter(u => u.body.trim()).map(u => (u.heading.trim() || 'More') + ':\n' + u.body)].filter(x => x.trim()).join('\n');
+const hasContent = s => !!(secText(s).trim() || imgsOf(s).length);
 const linksOf = c => (Array.isArray(c.links) ? c.links : []).filter(id => id !== c.id && card(id));
 // feature: images. Delete stored pictures that no remaining card uses.
 const pathUsed = p => S.cards.some(c => c.sections.some(s => imgsOf(s).some(i => i.path === p)));
@@ -191,7 +194,7 @@ function filteredCards() {
   return S.cards.filter(c => {
     if (UI.scope !== 'all' && c.classId !== UI.scope) return false;
     if (tags.length && !(UI.tagMode === 'all' ? tags.every(t => c.tags.includes(t)) : tags.some(t => c.tags.includes(t)))) return false;
-    if (q) { const hay = (c.title + '\n' + c.sections.map(s => s.heading + '\n' + s.body).join('\n')).toLowerCase(); if (!hay.includes(q)) return false; }
+    if (q) { const hay = (c.title + '\n' + c.sections.map(s => s.heading + '\n' + secText(s)).join('\n')).toLowerCase(); if (!hay.includes(q)) return false; }
     return true;
   });
 }
@@ -221,17 +224,18 @@ function renderSide() {
   if (UI.selectMode) sb.innerHTML = `<span>${UI.selected.size} selected</span><button class="mini" data-act="rv-sel" ${UI.selected.size ? '' : 'disabled'}>Review</button><button class="mini" data-act="qz-sel" ${UI.selected.size ? '' : 'disabled'}>Quiz</button>`;
   // tree
   const openId = UI.view.type === 'card' ? UI.view.id : null;
-  const cardNode = (c, d) => `<div class="node ${c.id === openId ? 'active' : ''}" style="padding-left:${4 + d * 14}px" data-card="${c.id}" tabindex="0">
+  const dnd = FEAT.dragCards;
+  const cardNode = (c, d) => `<div class="node ${c.id === openId ? 'active' : ''}" style="padding-left:${4 + d * 14}px" data-card="${c.id}" tabindex="0"${dnd ? ` draggable="true" data-drop="${c.classId}|${c.folderId || ''}"` : ''}>
       ${UI.selectMode ? `<input type="checkbox" data-sel="${c.id}" ${UI.selected.has(c.id) ? 'checked' : ''} aria-label="Select card">` : '<span class="tw"></span>'}
       <span class="lbl">${esc(untitled(c))}</span><button class="more" data-more="card:${c.id}" aria-label="Card options">⋯</button></div>`;
   const folderNodes = (classId, pid, d) => subfolders(classId, pid).map(f => {
     const open = !!S.ui.expanded[f.id];
-    return `<div class="node" style="padding-left:${4 + d * 14}px" data-toggle="${f.id}" tabindex="0" aria-expanded="${open}"><span class="tw">${open ? '▼' : '▶'}</span><span class="lbl">${esc(f.name)}</span><button class="more" data-more="folder:${f.id}" aria-label="Folder options">⋯</button></div>` +
+    return `<div class="node" style="padding-left:${4 + d * 14}px" data-toggle="${f.id}" tabindex="0" aria-expanded="${open}"${dnd ? ` data-drop="${classId}|${f.id}"` : ''}><span class="tw">${open ? '▼' : '▶'}</span><span class="lbl">${esc(f.name)}</span><button class="more" data-more="folder:${f.id}" aria-label="Folder options">⋯</button></div>` +
       (open ? folderNodes(classId, f.id, d + 1) + cardsIn(classId, f.id).map(c => cardNode(c, d + 1)).join('') : '');
   }).join('');
   $('#tree').innerHTML = S.classes.length ? S.classes.map(c => {
     const open = !!S.ui.expanded[c.id];
-    return `<div class="node cls" data-toggle="${c.id}" tabindex="0" aria-expanded="${open}"><span class="tw">${open ? '▼' : '▶'}</span><span class="lbl">${esc(c.name)}</span><button class="more" data-more="class:${c.id}" aria-label="Class options">⋯</button></div>` +
+    return `<div class="node cls" data-toggle="${c.id}" tabindex="0" aria-expanded="${open}"${dnd ? ` data-drop="${c.id}|"` : ''}><span class="tw">${open ? '▼' : '▶'}</span><span class="lbl">${esc(c.name)}</span><button class="more" data-more="class:${c.id}" aria-label="Class options">⋯</button></div>` +
       (open ? folderNodes(c.id, null, 1) + cardsIn(c.id, null).map(x => cardNode(x, 1)).join('') +
         (!S.cards.some(x => x.classId === c.id) && !S.folders.some(f => f.classId === c.id) ? `<div class="empty-side" style="padding-left:22px">Empty. Use ⋯ to add a folder or card.</div>` : '') : '');
   }).join('') : `<div class="empty-side">No classes yet. Create one to start.</div>`;
@@ -436,21 +440,23 @@ function drawEditCanvas(c) {
   const secs = stack ? c.sections.slice().sort((a, b) => a.y - b.y || a.x - b.x) : c.sections;
   cv.innerHTML = secs.map(s => `<div class="sec" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}">
       <div class="sec-h"><button class="grip" aria-label="Drag to move section" title="Drag to move">⋮⋮</button>
-      <input value="${esc(s.heading)}" aria-label="Section heading">${FEAT.images ? `<button class="pic" aria-label="Add a picture" title="Add a picture (or paste a screenshot)">${PIC_ICON}</button>` : ''}<button class="x" aria-label="Remove section" title="Remove section">✕</button></div>
-      <div class="sec-b ${imgsOf(s).length ? 'has-img' : ''}"><textarea placeholder="Notes. Start a line with - for a bullet.${FEAT.images ? ' Paste screenshots here too.' : ''}" aria-label="${esc(s.heading)} notes">${esc(s.body)}</textarea>${imgsHTML(s, true)}</div>
+      <input value="${esc(s.heading)}" aria-label="Section heading">${FEAT.subsections ? `<button class="addsub" aria-label="Add a dropdown inside this section" title="Add a dropdown inside this section (e.g. Drugs)">${SUB_ICON}</button>` : ''}${FEAT.images ? `<button class="pic" aria-label="Add a picture" title="Add a picture (or paste a screenshot)">${PIC_ICON}</button>` : ''}<button class="x" aria-label="Remove section" title="Remove section">✕</button></div>
+      <div class="sec-b ${imgsOf(s).length || subsOf(s).length ? 'has-img' : ''}"><textarea placeholder="Notes. Start a line with - for a bullet.${FEAT.images ? ' Paste screenshots here too.' : ''}" aria-label="${esc(s.heading)} notes">${esc(s.body)}</textarea>${subsHTML(s, true)}${imgsHTML(s, true)}</div>
       <div class="rz" title="Drag to resize" aria-hidden="true"></div></div>`).join('');
   if (!stack) sizeCanvas(cv, c.sections); else cv.style.height = '';
   $$('.sec', cv).forEach(el => {
     const s = c.sections.find(x => x.id === el.dataset.id);
     const hi = $('input', el), ta = $('textarea', el);
     hi.oninput = () => { s.heading = hi.value; touch(c); };
-    const grow = () => { if (imgsOf(s).length) autoGrow(ta); };
+    const grow = () => { if (imgsOf(s).length || subsOf(s).length) autoGrow(ta); };
     ta.oninput = () => { s.body = ta.value; touch(c); grow(); };
     ta.onkeydown = e => bulletKeys(e, ta, () => { s.body = ta.value; touch(c); });
     grow();
     if (FEAT.images) wireSectionImages(el, c, s);
+    if (FEAT.subsections || subsOf(s).length) wireSubs(el, c, s);
     $('.x', el).onclick = () => {
       const rm = () => { c.sections = c.sections.filter(x => x !== s); releaseImages(imgsOf(s)); touch(c); drawEditCanvas(c); };
+      if (!hasContent(s) && subsOf(s).length) return confirmBox('Remove section?', `“${esc(s.heading)}” and its dropdowns will be removed from this card.`, 'Remove', rm);
       hasContent(s) ? confirmBox('Remove section?', `“${esc(s.heading)}” and its ${imgsOf(s).length ? 'notes and pictures' : 'notes'} will be removed from this card.`, 'Remove', rm) : rm();
     };
     if (!stack) { dragify(el, $('.grip', el), c, s, 'move'); dragify(el, $('.rz', el), c, s, 'size'); }
@@ -517,7 +523,7 @@ function readBackHTML(c, highlight) {
   const stack = mobileMQ.matches;
   const secs = stack ? vis.slice().sort((a, b) => a.y - b.y || a.x - b.x) : vis;
   return `<div class="canvas ${stack ? 'stack' : ''}" style="${stack ? '' : 'height:' + (bottomOf(vis) + 12) + 'px'}">` + secs.map(s =>
-    `<div class="sec ro" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}${s.id === highlight ? ';outline:2px solid var(--acc)' : ''}"><h3>${esc(s.heading)}</h3><div class="body">${fmtBody(s.body)}${imgsHTML(s, false)}</div></div>`).join('') + '</div>';
+    `<div class="sec ro" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}${s.id === highlight ? ';outline:2px solid var(--acc)' : ''}"><h3>${esc(s.heading)}</h3><div class="body">${fmtBody(s.body)}${subsHTML(s, false)}${imgsHTML(s, false)}</div></div>`).join('') + '</div>';
 }
 
 /* ---------- review ---------- */
@@ -864,7 +870,7 @@ async function addImages(c, s, files) {
 document.addEventListener('paste', e => {
   if (!FEAT.images || e.defaultPrevented || UI.view.type !== 'card' || UI.face !== 'back' || !$('#modal').hidden) return;
   const t = e.target;
-  if (t.closest && t.closest('textarea, #tagbox, .cardbar')) return;
+  if (t.closest && t.closest('#title, #tagbox, .cardbar')) return;
   const f = clipboardImages(e); if (!f.length) return;
   const c = card(UI.view.id); if (!c) return;
   e.preventDefault();
@@ -885,17 +891,18 @@ function symbolBarHTML() {
     `<button type="button" class="sym" data-sym="${i}" title="${esc(x.text)}  ${esc(x.name || '')}" aria-label="Insert ${esc(x.name || x.text)}">${symSVG(x.draw) || `<span class="hand">${esc(x.text)}</span>`}</button>`).join('')}<span class="symhint" role="status"></span></div>`;
 }
 let lastEdit = null;   // the box you were typing in, so a symbol goes there even after the page redraws
-const EDITABLE = '#title, .sec textarea, .sec-h input';
+const EDITABLE = '#title, .sec textarea, .sec-h input, .sub-h input';
 document.addEventListener('focusin', e => {
   const t = e.target; if (!t.matches || !t.matches(EDITABLE)) return;
   const sec = t.closest('.sec');
-  lastEdit = { el: t, cardId: UI.view.id, title: t.id === 'title', sec: sec && sec.dataset.id, head: t.tagName === 'INPUT', start: null, end: null };
+  const sub = t.closest('.sub');
+  lastEdit = { el: t, cardId: UI.view.id, title: t.id === 'title', sec: sec && sec.dataset.id, sub: sub && sub.dataset.sub, head: t.tagName === 'INPUT', start: null, end: null };
 });
 document.addEventListener('focusout', e => { if (lastEdit && e.target === lastEdit.el) { lastEdit.start = e.target.selectionStart; lastEdit.end = e.target.selectionEnd; } });
 function editTarget() {
   if (!lastEdit || UI.view.type !== 'card' || lastEdit.cardId !== UI.view.id) return UI.face === 'front' ? $('#title') : null;
   if (document.contains(lastEdit.el)) return lastEdit.el;
-  const el = lastEdit.title ? $('#title') : $(`.sec[data-id="${lastEdit.sec}"] ${lastEdit.head ? '.sec-h input' : 'textarea'}`);
+  const el = lastEdit.title ? $('#title') : lastEdit.sub ? $(`.sub[data-sub="${lastEdit.sub}"] ${lastEdit.head ? '.sub-h input' : 'textarea'}`) : $(`.sec[data-id="${lastEdit.sec}"] ${lastEdit.head ? '.sec-h input' : '.sec-b > textarea'}`);
   if (!el) return UI.face === 'front' ? $('#title') : null;
   const st = lastEdit.start; lastEdit.el = el;
   if (st != null) try { el.setSelectionRange(Math.min(st, el.value.length), Math.min(lastEdit.end ?? st, el.value.length)); } catch (e) {}
@@ -917,7 +924,7 @@ function duplicateCard(c) {
   const d = JSON.parse(JSON.stringify(c));
   Object.assign(d, { id: uid(), title: c.title.trim() ? c.title.trim() + ' (copy)' : '', created: Date.now(), updated: Date.now(), links: [] });
   delete d.sampleKey;
-  d.sections.forEach(s => { s.id = uid(); delete s.key; imgsOf(s).forEach(i => i.id = uid()); });   // pictures are shared, never deleted while either card uses them
+  d.sections.forEach(s => { s.id = uid(); delete s.key; imgsOf(s).forEach(i => i.id = uid()); subsOf(s).forEach(u => u.id = uid()); });   // pictures are shared, never deleted while either card uses them
   S.cards.push(d); save(); openCard(d.id, 'front', true);
   setTimeout(() => $('#title')?.select(), 10);
 }
@@ -931,7 +938,8 @@ function ensureTemplates() {
   if (!FEAT.templates || Array.isArray(S.templates)) return;
   S.templates = STARTER_TEMPLATES.map(t => ({ id: uid(), name: t.name, sections: t.sections.map(([heading, x, y, w, h]) => ({ type: SECTION_TYPES.includes(heading) ? heading : 'Custom', heading, body: '', x, y, w, h })) }));
 }
-const tplSections = (t, dy = 0) => t.sections.map(s => ({ id: uid(), type: s.type, heading: s.heading, body: s.body || '', x: s.x, y: s.y + dy, w: s.w, h: s.h }));
+const tplSections = (t, dy = 0) => t.sections.map(s => ({ id: uid(), type: s.type, heading: s.heading, body: s.body || '', x: s.x, y: s.y + dy, w: s.w, h: s.h,
+  ...(subsOf(s).length ? { subs: subsOf(s).map(u => ({ id: uid(), heading: u.heading, body: u.body || '', open: u.open })) } : {}) }));
 function applyTemplate(c, t) {
   if (!t) return;
   c.sections.push(...tplSections(t, c.sections.length ? bottomOf(c.sections) + 16 : 0));
@@ -950,7 +958,8 @@ function saveTemplate(c) {
       const name = $('#tpName', b).value.trim(); if (!name) return $('#tpName', b).focus();
       const keep = $('#tpBody', b).checked;
       const top = Math.min(...c.sections.map(s => s.y));
-      const t = { id: uid(), name, sections: c.sections.map(s => ({ type: s.type, heading: s.heading, body: keep ? s.body : '', x: s.x, y: s.y - top, w: s.w, h: s.h })) };
+      const t = { id: uid(), name, sections: c.sections.map(s => ({ type: s.type, heading: s.heading, body: keep ? s.body : '', x: s.x, y: s.y - top, w: s.w, h: s.h,
+        ...(subsOf(s).length ? { subs: subsOf(s).map(u => ({ heading: u.heading, body: keep ? u.body : '', open: u.open })) } : {}) })) };
       ensureTemplates();
       const old = S.templates.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
       old >= 0 ? S.templates.splice(old, 1, t) : S.templates.push(t);
@@ -1074,6 +1083,83 @@ function renderFromNotes(v) {
     NG = null; save(); openCard(made[0].id, 'back'); setStatus(`Added ${made.length} card${made.length === 1 ? '' : 's'} from your notes`);
   });
 }
+
+/* ---------- feature: dropdowns inside a section ---------- */
+const SUB_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M8 11l2.5 2.5L13 11"/><path d="M16 12h4"/><path d="M8 18h12"/></svg>';
+function subsHTML(s, editable) {
+  const list = subsOf(s);
+  if (editable) return list.length ? `<div class="subs">${list.map(u => `<div class="sub ${u.open === false ? 'shut' : ''}" data-sub="${esc(u.id)}">
+      <div class="sub-h"><button class="tog" aria-expanded="${u.open !== false}" aria-label="Show or hide" title="Show or hide">${u.open === false ? '▸' : '▾'}</button><input value="${esc(u.heading)}" placeholder="Dropdown name, e.g. Drugs" aria-label="Dropdown heading"><button class="sub-x" aria-label="Remove dropdown" title="Remove dropdown">✕</button></div>
+      <textarea rows="2" placeholder="Notes inside this dropdown" aria-label="${esc(u.heading || 'Dropdown')} notes">${esc(u.body)}</textarea></div>`).join('')}</div>` : '';
+  const vis = list.filter(u => u.body.trim());
+  return vis.length ? `<div class="subs">${vis.map(u => `<details class="sub"><summary>${esc(u.heading.trim() || 'More')}</summary><div class="sub-body">${fmtBody(u.body)}</div></details>`).join('')}</div>` : '';
+}
+function fitSection(c, s) {   // grow a box so everything in it shows
+  const el = $(`.sec[data-id="${s.id}"]`);
+  if (!el || mobileMQ.matches) return;
+  const need = $('.sec-h', el).offsetHeight + $('.sec-b', el).scrollHeight + 6;
+  if (need > s.h) { s.h = Math.min(1400, Math.ceil(need / 8) * 8); settle(c, s); placeAll(c); sizeCanvas($('#canvas'), c.sections); touch(c); }
+}
+function wireSubs(el, c, s) {
+  const add = $('.addsub', el);
+  if (add) add.onclick = () => {
+    const u = { id: uid(), heading: '', body: '', open: true };
+    s.subs = [...subsOf(s), u]; touch(c); drawEditCanvas(c); fitSection(c, s);
+    $(`.sub[data-sub="${u.id}"] .sub-h input`)?.focus();
+  };
+  $$('.sub', el).forEach(se => {
+    const u = subsOf(s).find(x => x.id === se.dataset.sub); if (!u) return;
+    const hi = $('.sub-h input', se), ta = $('textarea', se), tog = $('.tog', se);
+    hi.oninput = () => { u.heading = hi.value; touch(c); };
+    hi.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (u.open === false) tog.click(); ta.focus(); } };
+    ta.oninput = () => { u.body = ta.value; autoGrow(ta); touch(c); };
+    ta.onkeydown = e => bulletKeys(e, ta, () => { u.body = ta.value; autoGrow(ta); touch(c); });
+    if (u.open !== false) autoGrow(ta);
+    tog.onclick = () => {
+      u.open = u.open === false; touch(c);
+      se.classList.toggle('shut', !u.open); tog.textContent = u.open ? '▾' : '▸'; tog.setAttribute('aria-expanded', u.open);
+      if (u.open) { autoGrow(ta); fitSection(c, s); }
+    };
+    $('.sub-x', se).onclick = () => {
+      const rm = () => { s.subs = subsOf(s).filter(x => x !== u); touch(c); drawEditCanvas(c); };
+      u.body.trim() ? confirmBox('Remove dropdown?', `“${esc(u.heading || 'Dropdown')}” and its notes will be removed.`, 'Remove', rm) : rm();
+    };
+  });
+}
+
+/* ---------- feature: drag cards between folders in the sidebar ---------- */
+let dragIds = null, dragOpenT = null;
+function clearDrop() { $$('#tree .drop-on').forEach(n => n.classList.remove('drop-on')); clearTimeout(dragOpenT); }
+$('#tree').addEventListener('dragstart', e => {
+  const n = e.target.closest && e.target.closest('[data-card]'); if (!n || !FEAT.dragCards) return;
+  const id = n.dataset.card;
+  dragIds = UI.selectMode && UI.selected.has(id) ? [...UI.selected].filter(card) : [id];
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragIds.map(x => untitled(card(x))).join(', '));
+  n.classList.add('dragging');
+});
+$('#tree').addEventListener('dragover', e => {
+  if (!dragIds) return;
+  const t = e.target.closest('[data-drop]'); if (!t) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  if (t.classList.contains('drop-on')) return;
+  clearDrop(); t.classList.add('drop-on');
+  const fid = t.dataset.toggle;   // hover a closed folder for a moment to open it
+  if (fid && !S.ui.expanded[fid]) dragOpenT = setTimeout(() => { S.ui.expanded[fid] = true; renderSide(); }, 700);
+});
+$('#tree').addEventListener('dragleave', e => { const t = e.target.closest && e.target.closest('[data-drop]'); if (t && !t.contains(e.relatedTarget)) t.classList.remove('drop-on'); });
+$('#tree').addEventListener('drop', e => {
+  const t = e.target.closest('[data-drop]'); if (!dragIds || !t) return;
+  e.preventDefault(); clearDrop();
+  const [classId, folderId] = t.dataset.drop.split('|');
+  const moving = dragIds.map(card).filter(c => c && !(c.classId === classId && (c.folderId || '') === (folderId || '')));
+  dragIds = null;
+  if (!moving.length) return renderSide();
+  moving.forEach(c => { c.classId = classId; c.folderId = folderId || null; c.updated = Date.now(); });
+  S.ui.expanded[classId] = true; if (folderId) descParents(folderId).forEach(id => S.ui.expanded[id] = true);
+  save(); renderAll();
+  setStatus(`Moved ${moving.length === 1 ? '“' + untitled(moving[0]) + '”' : moving.length + ' cards'} to ${folderId ? folderPath(folderId).join(' / ') : cls(classId).name}`);
+});
+$('#tree').addEventListener('dragend', () => { dragIds = null; clearDrop(); $$('#tree .dragging').forEach(n => n.classList.remove('dragging')); });
 
 /* ---------- menus that collect the extras ---------- */
 const QUICK_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'Option+N' : 'Alt+N';

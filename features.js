@@ -8,7 +8,9 @@ window.STUDY_FEATURES = {
   templates: true,    // save a card's sections as a template, start new cards from it
   links: true,        // link related cards together
   quickAdd: true,     // Alt+N (Option+N on Mac) makes a new card in the current folder
-  fromNotes: true,    // turn pasted lecture notes into cards with your Claude chat (free)
+  fromNotes: true,
+  subsections: true,  // dropdowns inside a section, e.g. Drugs inside Pathophysiology
+  dragCards: true,    // drag cards onto a folder or class in the sidebar to move them    // turn pasted lecture notes into cards with your Claude chat (free)
 
   /* The symbol bar, in order. "text" is what gets typed into your notes.
      "draw" names a hand-drawn picture for the button (see js/symbols.js);

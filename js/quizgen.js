@@ -9,11 +9,12 @@
     const map = {}, text = {}, list = [];
     cards.forEach((c, i) => {
       const cref = 'C' + (i + 1), secs = [];
-      c.sections.filter(s => s.body.trim()).forEach((s, j) => {
+      const full = s => [s.body, ...(Array.isArray(s.subs) ? s.subs : []).filter(u => u.body.trim()).map(u => (u.heading.trim() || 'More') + ':\n' + u.body)].filter(x => x.trim()).join('\n');
+      c.sections.filter(s => full(s).trim()).forEach((s, j) => {
         const sref = cref + '.S' + (j + 1);
         map[sref] = { cardId: c.id, sectionId: s.id };
-        text[sref] = c.title + '\n' + s.heading + '\n' + s.body;
-        secs.push({ ref: sref, heading: s.heading, text: s.body.trim() });
+        text[sref] = c.title + '\n' + s.heading + '\n' + full(s);
+        secs.push({ ref: sref, heading: s.heading, text: full(s).trim() });
       });
       if (secs.length) list.push({ ref: cref, title: c.title.trim() || 'Untitled card', secs });
     });

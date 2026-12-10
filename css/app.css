@@ -214,6 +214,24 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;margin-top:6px}
 .srclist.pick button:hover{background:var(--hover)}
 .srclist.pick button.on{background:var(--acc-soft);font-weight:600}
 .srclist.pick .muted{font-size:12.5px;font-weight:400}
+/* dropdowns inside a section */
+.subs{display:flex;flex-direction:column;gap:6px;margin:0 10px 10px 22px}
+.sub{border-left:3px solid var(--acc);background:var(--paper);border-radius:0 8px 8px 0}
+.sub-h{display:flex;align-items:center;gap:2px;padding:2px 4px}
+.sub-h .tog{border:0;background:transparent;min-height:26px;padding:0 6px;color:var(--acc);font-size:13px}
+.sub-h input{flex:1;border:0;background:transparent;font-weight:600;font-size:14px;padding:3px 4px}
+.sub-h .sub-x{border:0;background:transparent;min-height:26px;padding:0 7px;color:var(--muted);font-size:12px}
+.sub textarea{display:block;width:100%;border:0;background:transparent;resize:none;padding:2px 10px 8px 30px;font-size:15px;line-height:1.5;outline:none;overflow:hidden;min-height:44px}
+.sub.shut textarea{display:none}
+.sec-h .addsub{border:0;background:transparent;min-height:28px;padding:0 6px;color:var(--muted);display:inline-grid;place-items:center}
+.sec-h .addsub:hover{color:var(--acc)}
+.sec.ro .subs{margin:6px 0 0 12px}
+details.sub summary{cursor:pointer;font-weight:600;font-size:14px;padding:5px 8px;color:var(--ink)}
+details.sub .sub-body{padding:0 10px 6px 22px}
+/* drag cards in the sidebar */
+#tree .node[draggable=true]{cursor:grab}
+#tree .node.dragging{opacity:.45}
+#tree .node.drop-on{background:var(--acc-soft);outline:2px dashed var(--acc);outline-offset:-2px}
 /* phones: drawer sidebar, single-column back (stored desktop layout untouched) */
 @media(max-width:760px){
   .only-mobile{display:inline-flex}
