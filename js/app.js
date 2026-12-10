@@ -7,6 +7,12 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const mobileMQ = matchMedia('(max-width:760px)');
 const SECTION_TYPES = ['Symptoms', 'Assessment findings', 'Risk factors', 'Pathophysiology', 'Labs and diagnostics', 'Medications', 'Nursing interventions', 'Patient teaching', 'Example'];
 
+// Optional extras, switched on and off in features.js. Each one is marked "feature:" below.
+const FEAT = Object.assign({}, window.STUDY_FEATURES || {});
+FEAT.images = !!(FEAT.images && window.CardImages);
+FEAT.fromNotes = !!(FEAT.fromNotes && window.NotesGen);
+FEAT.symbolBar = !!(FEAT.symbolBar && Array.isArray(FEAT.symbols) && FEAT.symbols.length);
+
 let S = StoreUtil.emptyState();
 const UI = { view: { type: 'welcome' }, face: 'front', search: '', tags: new Set(), tagMode: 'all', scope: 'all', selectMode: false, selected: new Set() };
 
@@ -41,6 +47,14 @@ function cardPath(c) { return [cls(c.classId)?.name || '?', ...(c.folderId ? fol
 function allTags(classId) { const t = new Set(); S.cards.forEach(c => { if (!classId || classId === 'all' || c.classId === classId) c.tags.forEach(x => t.add(x)); }); return [...t].sort(); }
 const cleanTag = t => t.trim().replace(/^#+/, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_]/g, '');
 const untitled = c => c.title.trim() || 'Untitled card';
+const imgsOf = s => Array.isArray(s.images) ? s.images : [];
+const hasContent = s => !!(s.body.trim() || imgsOf(s).length);
+const linksOf = c => (Array.isArray(c.links) ? c.links : []).filter(id => id !== c.id && card(id));
+// feature: images. Delete stored pictures that no remaining card uses.
+const pathUsed = p => S.cards.some(c => c.sections.some(s => imgsOf(s).some(i => i.path === p)));
+function releaseImages(images) { if (window.CardImages && images.length) CardImages.release(images, pathUsed); }
+function releaseCards(cards) { releaseImages(cards.flatMap(c => c.sections.flatMap(imgsOf))); }
+function unlinkDeleted() { const ids = new Set(S.cards.map(c => c.id)); S.cards.forEach(c => { if (Array.isArray(c.links)) c.links = c.links.filter(id => ids.has(id)); }); }
 
 /* ---------- modal + menu ---------- */
 function modal(html, onMount) {
@@ -93,15 +107,15 @@ function newFolder(classId, parentId) {
     save(); renderSide();
   }, 'Create folder');
 }
-function newCard(classId, folderId) {
+function newCard(classId, folderId, tpl) {
   if (!classId) {
     const cur = UI.view.type === 'card' && card(UI.view.id);
     if (cur) { classId = cur.classId; folderId = cur.folderId; }
     else if (UI.scope !== 'all' && cls(UI.scope)) classId = UI.scope;
     else if (S.classes.length) classId = S.classes[0].id;
-    else return newClass(c => newCard(c.id, null));
+    else return newClass(c => newCard(c.id, null, tpl));
   }
-  const c = { id: uid(), classId, folderId: folderId || null, title: '', tags: [], sections: [], created: Date.now(), updated: Date.now() };
+  const c = { id: uid(), classId, folderId: folderId || null, title: '', tags: [], sections: tpl ? tplSections(tpl) : [], created: Date.now(), updated: Date.now() };
   S.cards.push(c); S.ui.expanded[classId] = true; if (folderId) folderPath(folderId) && descParents(folderId).forEach(id => S.ui.expanded[id] = true);
   save(); openCard(c.id, 'front', true);
 }
@@ -142,7 +156,7 @@ function moveDialog(kind, obj) {
 }
 function deleteCard(c) {
   confirmBox('Delete card?', `“${esc(untitled(c))}” will be deleted.`, 'Delete', () => {
-    S.cards = S.cards.filter(x => x !== c); UI.selected.delete(c.id);
+    S.cards = S.cards.filter(x => x !== c); UI.selected.delete(c.id); releaseCards([c]); unlinkDeleted();
     if (UI.view.type === 'card' && UI.view.id === c.id) UI.view = { type: 'welcome' };
     save(); renderAll();
   });
@@ -150,7 +164,8 @@ function deleteCard(c) {
 function deleteFolder(f) {
   const n = cardsUnderFolder(f.id).length, ids = new Set(descFolders(f.id));
   const doIt = () => {
-    S.cards = S.cards.filter(c => !ids.has(c.folderId)); S.folders = S.folders.filter(x => !ids.has(x.id));
+    const gone = S.cards.filter(c => ids.has(c.folderId));
+    S.cards = S.cards.filter(c => !ids.has(c.folderId)); S.folders = S.folders.filter(x => !ids.has(x.id)); releaseCards(gone); unlinkDeleted();
     if (UI.view.type === 'card' && !card(UI.view.id)) UI.view = { type: 'welcome' };
     save(); renderAll();
   };
@@ -160,7 +175,8 @@ function deleteFolder(f) {
 function deleteClass(c) {
   const n = S.cards.filter(x => x.classId === c.id).length;
   const doIt = () => {
-    S.cards = S.cards.filter(x => x.classId !== c.id); S.folders = S.folders.filter(x => x.classId !== c.id); S.classes = S.classes.filter(x => x !== c);
+    const gone = S.cards.filter(x => x.classId === c.id);
+    S.cards = S.cards.filter(x => x.classId !== c.id); releaseCards(gone); unlinkDeleted(); S.folders = S.folders.filter(x => x.classId !== c.id); S.classes = S.classes.filter(x => x !== c);
     if (UI.scope === c.id) UI.scope = 'all';
     if (UI.view.type === 'card' && !card(UI.view.id)) UI.view = { type: 'welcome' };
     save(); renderAll();
@@ -254,14 +270,14 @@ function sideClick(e) {
 function openNodeMenu(btn) {
   const [kind, id] = btn.dataset.more.split(':');
   if (kind === 'class') { const c = cls(id); return showMenu(btn, [
-    { label: 'New card here', run: () => newCard(c.id, null) },
+    { label: 'New card here', run: () => newCard(c.id, null) }, ...addMoreItems(c.id, null),
     { label: 'New folder', run: () => newFolder(c.id, null) }, '-',
     { label: 'Review this class', run: () => startReview(S.cards.filter(x => x.classId === c.id).map(x => x.id), c.name) },
     { label: 'Practice quiz from this class', run: () => quizSetup(S.cards.filter(x => x.classId === c.id).map(x => x.id), c.name) }, '-',
     { label: 'Rename', run: () => ask('Rename class', c.name, v => { c.name = v; save(); renderAll(); }) },
     { label: 'Delete class', danger: true, run: () => deleteClass(c) }]); }
   if (kind === 'folder') { const f = fol(id); return showMenu(btn, [
-    { label: 'New card here', run: () => newCard(f.classId, f.id) },
+    { label: 'New card here', run: () => newCard(f.classId, f.id) }, ...addMoreItems(f.classId, f.id),
     { label: 'New subfolder', run: () => newFolder(f.classId, f.id) }, '-',
     { label: 'Review this folder', run: () => startReview(cardsUnderFolder(f.id).map(x => x.id), f.name) },
     { label: 'Practice quiz from this folder', run: () => quizSetup(cardsUnderFolder(f.id).map(x => x.id), f.name) }, '-',
@@ -273,7 +289,7 @@ function openNodeMenu(btn) {
     { label: 'Open', run: () => openCard(c.id, 'front') },
     { label: 'Review this card', run: () => startReview([c.id], untitled(c)) },
     { label: 'Rename', run: () => ask('Rename card', c.title, v => { c.title = v; touch(c); renderAll(); }) },
-    { label: 'Move to…', run: () => moveDialog('card', c) },
+    { label: 'Move to…', run: () => moveDialog('card', c) }, ...cardExtraItems(c),
     { label: 'Delete card', danger: true, run: () => deleteCard(c) }]);
 }
 
@@ -298,8 +314,9 @@ function renderCard(v) {
   $('#where').onchange = e => moveCardTo(c, e.target.value);
   $('#fFront').onclick = () => flip('front'); $('#fBack').onclick = () => flip('back');
   $('#rvOne').onclick = () => startReview([c.id], untitled(c));
-  $('#cardMore').onclick = e => showMenu(e.currentTarget, [{ label: 'Move to…', run: () => moveDialog('card', c) }, { label: 'Delete card', danger: true, run: () => deleteCard(c) }]);
+  $('#cardMore').onclick = e => showMenu(e.currentTarget, [{ label: 'Move to…', run: () => moveDialog('card', c) }, ...cardExtraItems(c), { label: 'Delete card', danger: true, run: () => deleteCard(c) }]);
   renderTags(c); renderFace(c);
+  v.style.setProperty('--cardbar-h', $('.cardbar', v).offsetHeight + 'px');
 }
 function flip(face) { UI.face = face; renderView(); }
 function renderTags(c) {
@@ -328,20 +345,21 @@ function autoGrow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight 
 function renderFace(c) {
   const st = $('#stage');
   if (UI.face === 'front') {
-    st.innerHTML = `<div class="front"><textarea id="title" rows="1" placeholder="Topic, term or question" aria-label="Card title">${esc(c.title)}</textarea></div>
-      <div class="ctrls"><button class="primary" id="toBack">Flip to back</button></div>`;
+    st.innerHTML = `${FEAT.symbolBar ? `<div class="symrow">${symbolBarHTML()}</div>` : ''}<div class="front"><textarea id="title" rows="1" placeholder="Topic, term or question" aria-label="Card title">${esc(c.title)}</textarea></div>
+      <div class="ctrls"><button class="primary" id="toBack">Flip to back</button></div>${linksHTML(c)}`;
     const t = $('#title'); autoGrow(t);
     let sideT; t.oninput = () => { c.title = t.value; autoGrow(t); touch(c); $('#mobileTitle').textContent = untitled(c); clearTimeout(sideT); sideT = setTimeout(renderSide, 250); };
     t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); flip('back'); } };
     $('#toBack').onclick = () => flip('back');
+    wireLinks(c);
     return;
   }
-  st.innerHTML = `<div class="back"><div class="back-head"><span class="ttl">${esc(untitled(c))}</span>
-      <span style="display:flex;gap:8px"><button id="toFront">Flip to front</button><button class="primary" id="addSec">+ Add section</button></span></div>
-      <div class="canvas" id="canvas"></div></div>`;
+  st.innerHTML = `<div class="back"><div class="back-head"><span class="ttl">${esc(untitled(c))}</span>${FEAT.symbolBar ? symbolBarHTML() : ''}
+      <span class="head-btns"><button id="toFront">Flip to front</button><button class="primary" id="addSec">+ Add section</button></span></div>
+      <div class="canvas" id="canvas"></div></div>${linksHTML(c)}`;
   $('#toFront').onclick = () => flip('front');
   $('#addSec').onclick = e => sectionMenu(e.currentTarget, c);
-  drawEditCanvas(c);
+  drawEditCanvas(c); wireLinks(c);
 }
 function bottomOf(secs) { return secs.reduce((m, s) => Math.max(m, s.y + s.h), 0); }
 function findSpot(c, w, h) {
@@ -357,7 +375,9 @@ function sectionMenu(anchor, c) {
     ...SECTION_TYPES.map(tp => ({ label: tp, run: () => addSection(c, tp) })), '-',
     ...saved.map(tp => ({ label: tp, run: () => addSection(c, tp, true) })), ...(saved.length ? ['-'] : []),
     { label: 'Custom section…', run: () => customSectionDialog(c) },
-    ...(saved.length ? [{ label: 'Manage saved sections…', run: manageSavedSections }] : [])
+    ...(saved.length ? [{ label: 'Manage saved sections…', run: manageSavedSections }] : []),
+    ...(FEAT.images ? ['-', { label: 'Picture section (paste or choose a picture)…', run: () => pickImages(c, null) }] : []),
+    ...(FEAT.templates && S.templates?.length && !c.sections.length ? ['-', ...S.templates.map(t => ({ label: 'Template: ' + t.name, run: () => applyTemplate(c, t) }))] : [])
   ]);
 }
 function customSectionDialog(c) {
@@ -406,23 +426,32 @@ function drawEditCanvas(c) {
   const cv = $('#canvas'); if (!cv) return;
   const stack = mobileMQ.matches;
   cv.className = 'canvas' + (stack ? ' stack' : '') + (c.sections.length ? '' : ' blank');
-  if (!c.sections.length) { cv.style.height = ''; cv.innerHTML = `<div>The back is blank.<br>Use “+ Add section” to add only the boxes you need.</div>`; return; }
+  if (!c.sections.length) {
+    cv.style.height = '';
+    cv.innerHTML = `<div>The back is blank.<br>Use “+ Add section” to add only the boxes you need.${FEAT.images ? '<br>You can also paste a screenshot here.' : ''}
+      ${FEAT.templates && S.templates?.length ? `<div class="tplpick"><span class="muted">Or start from a template:</span> ${S.templates.map(t => `<button class="mini" data-tpl="${t.id}">${esc(t.name)}</button>`).join('')}</div>` : ''}</div>`;
+    $$('[data-tpl]', cv).forEach(b => b.onclick = () => applyTemplate(c, S.templates.find(t => t.id === b.dataset.tpl)));
+    return;
+  }
   const secs = stack ? c.sections.slice().sort((a, b) => a.y - b.y || a.x - b.x) : c.sections;
   cv.innerHTML = secs.map(s => `<div class="sec" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}">
       <div class="sec-h"><button class="grip" aria-label="Drag to move section" title="Drag to move">⋮⋮</button>
-      <input value="${esc(s.heading)}" aria-label="Section heading"><button class="x" aria-label="Remove section" title="Remove section">✕</button></div>
-      <textarea placeholder="Notes. Start a line with - for a bullet." aria-label="${esc(s.heading)} notes">${esc(s.body)}</textarea>
+      <input value="${esc(s.heading)}" aria-label="Section heading">${FEAT.images ? `<button class="pic" aria-label="Add a picture" title="Add a picture (or paste a screenshot)">${PIC_ICON}</button>` : ''}<button class="x" aria-label="Remove section" title="Remove section">✕</button></div>
+      <div class="sec-b ${imgsOf(s).length ? 'has-img' : ''}"><textarea placeholder="Notes. Start a line with - for a bullet.${FEAT.images ? ' Paste screenshots here too.' : ''}" aria-label="${esc(s.heading)} notes">${esc(s.body)}</textarea>${imgsHTML(s, true)}</div>
       <div class="rz" title="Drag to resize" aria-hidden="true"></div></div>`).join('');
   if (!stack) sizeCanvas(cv, c.sections); else cv.style.height = '';
   $$('.sec', cv).forEach(el => {
     const s = c.sections.find(x => x.id === el.dataset.id);
     const hi = $('input', el), ta = $('textarea', el);
     hi.oninput = () => { s.heading = hi.value; touch(c); };
-    ta.oninput = () => { s.body = ta.value; touch(c); };
+    const grow = () => { if (imgsOf(s).length) autoGrow(ta); };
+    ta.oninput = () => { s.body = ta.value; touch(c); grow(); };
     ta.onkeydown = e => bulletKeys(e, ta, () => { s.body = ta.value; touch(c); });
+    grow();
+    if (FEAT.images) wireSectionImages(el, c, s);
     $('.x', el).onclick = () => {
-      const rm = () => { c.sections = c.sections.filter(x => x !== s); touch(c); drawEditCanvas(c); };
-      s.body.trim() ? confirmBox('Remove section?', `“${esc(s.heading)}” and its notes will be removed from this card.`, 'Remove', rm) : rm();
+      const rm = () => { c.sections = c.sections.filter(x => x !== s); releaseImages(imgsOf(s)); touch(c); drawEditCanvas(c); };
+      hasContent(s) ? confirmBox('Remove section?', `“${esc(s.heading)}” and its ${imgsOf(s).length ? 'notes and pictures' : 'notes'} will be removed from this card.`, 'Remove', rm) : rm();
     };
     if (!stack) { dragify(el, $('.grip', el), c, s, 'move'); dragify(el, $('.rz', el), c, s, 'size'); }
   });
@@ -483,12 +512,12 @@ function fmtBody(t) {
   flush(); return out.join('');
 }
 function readBackHTML(c, highlight) {
-  const vis = c.sections.filter(s => s.body.trim());
+  const vis = c.sections.filter(hasContent);
   if (!vis.length) return `<div class="canvas blank"><div>No notes on the back of this card yet.</div></div>`;
   const stack = mobileMQ.matches;
   const secs = stack ? vis.slice().sort((a, b) => a.y - b.y || a.x - b.x) : vis;
   return `<div class="canvas ${stack ? 'stack' : ''}" style="${stack ? '' : 'height:' + (bottomOf(vis) + 12) + 'px'}">` + secs.map(s =>
-    `<div class="sec ro" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}${s.id === highlight ? ';outline:2px solid var(--acc)' : ''}"><h3>${esc(s.heading)}</h3><div class="body">${fmtBody(s.body)}</div></div>`).join('') + '</div>';
+    `<div class="sec ro" data-id="${s.id}" style="${stack ? '' : `left:${s.x}%;top:${s.y}px;width:${s.w}%;height:${s.h}px`}${s.id === highlight ? ';outline:2px solid var(--acc)' : ''}"><h3>${esc(s.heading)}</h3><div class="body">${fmtBody(s.body)}${imgsHTML(s, false)}</div></div>`).join('') + '</div>';
 }
 
 /* ---------- review ---------- */
@@ -518,7 +547,7 @@ function renderReview(v) {
     <div class="sess-top"><span><span class="prog">Card ${RV.i + 1} of ${RV.ids.length}</span> <span class="muted">· ${esc(RV.label)}</span> ${mk ? `<span class="mark">${mk === 'got' ? 'Got it' : 'Study again'}</span>` : ''}</span>
       <span style="display:flex;gap:6px"><button id="rvShuffle">Shuffle</button><button id="rvEdit">Edit card</button><button id="rvEnd">End</button></span></div>
     <div class="bar"><i style="width:${(RV.i / RV.ids.length) * 100}%"></i></div>
-    ${RV.flipped ? `<div class="back"><div class="back-head"><span class="ttl">${esc(untitled(c))}</span></div>${readBackHTML(c)}</div>`
+    ${RV.flipped ? `<div class="back"><div class="back-head"><span class="ttl">${esc(untitled(c))}</span></div>${readBackHTML(c)}</div>${linksHTML(c, true)}`
       : `<div class="front" id="rvFront" style="cursor:pointer"><div class="ttl">${esc(untitled(c))}</div></div><p class="flipnote">Try to recall the answer, then flip. Space flips, arrow keys move.</p>`}
     <div class="ctrls"><button id="rvPrev" ${RV.i ? '' : 'disabled'}>Previous</button><button class="primary" id="rvFlip">${RV.flipped ? 'Show front' : 'Flip card'}</button><button id="rvNext">Next</button></div>
     <div class="ctrls"><button class="again" id="rvBad">Study again</button><button class="got" id="rvGood">Got it</button></div></div>`;
@@ -531,6 +560,7 @@ function renderReview(v) {
   $('#rvShuffle').onclick = () => { for (let i = RV.ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [RV.ids[i], RV.ids[j]] = [RV.ids[j], RV.ids[i]]; } RV.i = 0; RV.flipped = false; renderView(); };
   $('#rvEdit').onclick = () => openCard(c.id, RV.flipped ? 'back' : 'front');
   $('#rvEnd').onclick = () => { RV.i = RV.ids.length; renderView(); };
+  $$('[data-peek]', v).forEach(b => b.onclick = () => previewCard(card(b.dataset.peek)));
 }
 document.addEventListener('keydown', e => {
   if (UI.view.type !== 'review' || !RV || RV.i >= RV.ids.length || e.target.closest('input,textarea,select') || !$('#modal').hidden) return;
@@ -714,7 +744,7 @@ function renderQuizResult(v, q) {
 }
 function previewCard(c, secId) {
   modal(`<h2>${esc(untitled(c))}</h2><p class="muted" style="margin-top:0">${esc(cardPath(c))}</p><div style="min-width:min(760px,80vw)">${readBackHTML(c, secId)}</div>
-    <div class="row"><button id="pvGo">Go to card (leaves quiz)</button><button class="primary" id="pvClose" autofocus>Back to question</button></div>`, (b, close) => {
+    <div class="row"><button id="pvGo">${UI.view.type === 'quiz' ? 'Go to card (leaves quiz)' : UI.view.type === 'review' ? 'Edit card (leaves review)' : 'Open card'}</button><button class="primary" id="pvClose" autofocus>${UI.view.type === 'quiz' ? 'Back to question' : 'Close'}</button></div>`, (b, close) => {
     b.style.width = 'min(900px,100%)';
     $('#pvClose', b).onclick = close; $('#pvGo', b).onclick = () => { close(); openCard(c.id, 'back'); };
   });
@@ -753,6 +783,325 @@ function importData() {
   });
 }
 
+/* ====================================================================================
+   Extras. Each block is switched by features.js and can be deleted on its own.
+   ==================================================================================== */
+
+/* ---------- feature: images (paste screenshots into sections) ---------- */
+const PIC_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>';
+function imgsHTML(s, editable) {
+  const list = imgsOf(s);
+  if (!list.length) return '';
+  return `<div class="imgs">${list.map(i => `<figure class="img" data-img="${esc(i.id)}"><img ${i.data ? `src="${esc(i.data)}"` : `data-img-path="${esc(i.path || '')}"`} alt="Picture in ${esc(s.heading)}" width="${+i.w || 800}" height="${+i.h || 600}">${editable ? `<button class="img-x" data-rmimg="${esc(i.id)}" aria-label="Remove picture" title="Remove picture">✕</button>` : ''}</figure>`).join('')}</div>`;
+}
+const isImageFile = f => f && /^image\//.test(f.type);
+function clipboardImages(e) {
+  const dt = e.clipboardData; if (!dt) return [];
+  const files = [...(dt.items || [])].filter(i => i.kind === 'file' && isImageFile(i)).map(i => i.getAsFile()).filter(Boolean);
+  if (!files.length) return [];
+  const text = dt.getData('text/plain');   // copying text from Word/PowerPoint also carries a picture of it: keep the text then
+  return text && text.trim() ? [] : files;
+}
+function wireSectionImages(el, c, s) {
+  $('textarea', el).addEventListener('paste', e => { const f = clipboardImages(e); if (f.length) { e.preventDefault(); addImages(c, s, f); } });
+  $('.pic', el).onclick = () => pickImages(c, s);
+  el.addEventListener('dragover', e => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')) { e.preventDefault(); el.classList.add('dropping'); } });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('dropping'); });
+  el.addEventListener('drop', e => { el.classList.remove('dropping'); const f = [...(e.dataTransfer?.files || [])].filter(isImageFile); if (f.length) { e.preventDefault(); addImages(c, s, f); } });
+  $$('[data-rmimg]', el).forEach(b => b.onclick = () => confirmBox('Remove picture?', 'This picture will be removed from the section.', 'Remove', () => {
+    const img = imgsOf(s).find(i => i.id === b.dataset.rmimg); if (!img) return;
+    s.images = imgsOf(s).filter(i => i !== img); releaseImages([img]); touch(c); drawEditCanvas(c);
+  }));
+  $$('.img img', el).forEach(img => img.onclick = () => lightbox(img));
+}
+function pickImages(c, s) {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = CardImages.ACCEPT; i.multiple = true;
+  i.onchange = () => { const f = [...i.files].filter(isImageFile); if (f.length) addImages(c, s, f); };
+  i.click();
+}
+function lightbox(img) {
+  if (!img.src) return;
+  modal(`<img class="lightbox" src="${esc(img.src)}" alt="${esc(img.alt)}"><div class="row"><button class="primary" autofocus>Close</button></div>`, (b, close) => { b.classList.add('wide-box'); $('button', b).onclick = close; });
+}
+let imgBusy = 0;
+async function addImages(c, s, files) {
+  const cvW = Math.max(320, $('#canvas')?.clientWidth || 900);
+  let fresh = false;
+  if (!s) {   // pasted with no section chosen: make a picture section for it
+    const w = 48, h = 200, p = findSpot(c, w, h);
+    s = { id: uid(), type: 'Custom', heading: 'Picture', body: '', x: p.x, y: p.y, w, h, images: [] };
+    c.sections.push(s); touch(c); drawEditCanvas(c);
+    fresh = true;
+  }
+  const secEl = () => $(`.sec[data-id="${s.id}"]`);
+  const hadFocus = document.activeElement && secEl()?.contains(document.activeElement) ? document.activeElement.tagName : null;
+  const busy = document.createElement('div'); busy.className = 'img-busy'; busy.textContent = files.length > 1 ? `Adding ${files.length} pictures…` : 'Adding picture…';
+  secEl()?.querySelector('.sec-b')?.appendChild(busy);
+  imgBusy++; setStatus('Adding picture…');
+  const added = [], errors = [];
+  for (const f of files) { try { added.push(await CardImages.add(f)); } catch (e) { errors.push(e.message); } }
+  imgBusy--; busy.remove();
+  const alive = card(c.id) === c && c.sections.includes(s);
+  if (!alive) { releaseImages(added); return; }
+  if (added.length) {
+    s.images = [...imgsOf(s), ...added];
+    if (fresh && !mobileMQ.matches) { const wide = Math.max(...added.map(a => a.w)); s.w = Math.max(30, Math.min(100 - s.x, Math.round((wide + 24) / cvW * 1000) / 10)); }
+    touch(c);
+  }
+  if (UI.view.type === 'card' && UI.view.id === c.id && UI.face === 'back') {
+    drawEditCanvas(c);
+    const el = secEl();
+    if (el && added.length && !mobileMQ.matches) {   // grow the box so the new picture shows
+      const need = $('.sec-h', el).offsetHeight + $('.sec-b', el).scrollHeight + 6;
+      if (need > s.h) { s.h = Math.min(1400, Math.ceil(need / 8) * 8); settle(c, s); placeAll(c); sizeCanvas($('#canvas'), c.sections); touch(c); }
+    }
+    if (el && hadFocus) $(hadFocus === 'INPUT' ? '.sec-h input' : 'textarea', el)?.focus({ preventScroll: true });
+    if (el && added.length) el.scrollIntoView({ block: 'nearest' });
+  }
+  if (!imgBusy) save();
+  if (errors.length) modal(`<h2>Picture not added</h2><p>${esc(errors[0])}</p><div class="row"><button class="primary" autofocus>OK</button></div>`, (b, close) => $('button', b).onclick = close);
+}
+document.addEventListener('paste', e => {
+  if (!FEAT.images || e.defaultPrevented || UI.view.type !== 'card' || UI.face !== 'back' || !$('#modal').hidden) return;
+  const t = e.target;
+  if (t.closest && t.closest('textarea, #tagbox, .cardbar')) return;
+  const f = clipboardImages(e); if (!f.length) return;
+  const c = card(UI.view.id); if (!c) return;
+  e.preventDefault();
+  const secId = t.closest && t.closest('.sec')?.dataset.id;
+  addImages(c, secId ? c.sections.find(s => s.id === secId) : null, f);
+});
+
+/* ---------- feature: symbol bar ---------- */
+function symSVG(name) {
+  const g = window.HAND_SYMBOLS && HAND_SYMBOLS[name];
+  if (!g) return '';
+  if (g.dots) return `<svg viewBox="0 0 24 24" aria-hidden="true">${g.dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.9" fill="currentColor"/>`).join('')}</svg>`;
+  // drawn twice, the second pass slightly off, like a pen going over the line again
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="2.1">${g.map(d => `<path d="${d}"/>`).join('')}</g><g stroke-width="1.1" opacity=".55" transform="translate(.45 -.35) rotate(1.2 12 12)">${g.map(d => `<path d="${d}"/>`).join('')}</g></svg>`;
+}
+function symbolBarHTML() {
+  return `<div class="symbar" role="toolbar" aria-label="Insert a symbol">${FEAT.symbols.map((x, i) =>
+    `<button type="button" class="sym" data-sym="${i}" title="${esc(x.text)}  ${esc(x.name || '')}" aria-label="Insert ${esc(x.name || x.text)}">${symSVG(x.draw) || `<span class="hand">${esc(x.text)}</span>`}</button>`).join('')}<span class="symhint" role="status"></span></div>`;
+}
+let lastEdit = null;   // the box you were typing in, so a symbol goes there even after the page redraws
+const EDITABLE = '#title, .sec textarea, .sec-h input';
+document.addEventListener('focusin', e => {
+  const t = e.target; if (!t.matches || !t.matches(EDITABLE)) return;
+  const sec = t.closest('.sec');
+  lastEdit = { el: t, cardId: UI.view.id, title: t.id === 'title', sec: sec && sec.dataset.id, head: t.tagName === 'INPUT', start: null, end: null };
+});
+document.addEventListener('focusout', e => { if (lastEdit && e.target === lastEdit.el) { lastEdit.start = e.target.selectionStart; lastEdit.end = e.target.selectionEnd; } });
+function editTarget() {
+  if (!lastEdit || UI.view.type !== 'card' || lastEdit.cardId !== UI.view.id) return UI.face === 'front' ? $('#title') : null;
+  if (document.contains(lastEdit.el)) return lastEdit.el;
+  const el = lastEdit.title ? $('#title') : $(`.sec[data-id="${lastEdit.sec}"] ${lastEdit.head ? '.sec-h input' : 'textarea'}`);
+  if (!el) return UI.face === 'front' ? $('#title') : null;
+  const st = lastEdit.start; lastEdit.el = el;
+  if (st != null) try { el.setSelectionRange(Math.min(st, el.value.length), Math.min(lastEdit.end ?? st, el.value.length)); } catch (e) {}
+  return el;
+}
+function insertSymbol(text, bar) {
+  const el = editTarget();
+  if (!el) { const h = bar && $('.symhint', bar); if (h) { h.textContent = 'Click in a section first, then tap a symbol.'; clearTimeout(h._t); h._t = setTimeout(() => h.textContent = '', 3000); } return; }
+  if (document.activeElement !== el) el.focus({ preventScroll: true });
+  const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+  el.setRangeText(text, a, b, 'end');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.sym')) e.preventDefault(); });   // keep the cursor where it is
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.sym'); if (b && FEAT.symbolBar) insertSymbol(FEAT.symbols[+b.dataset.sym].text, b.closest('.symbar')); });
+
+/* ---------- feature: duplicate card ---------- */
+function duplicateCard(c) {
+  const d = JSON.parse(JSON.stringify(c));
+  Object.assign(d, { id: uid(), title: c.title.trim() ? c.title.trim() + ' (copy)' : '', created: Date.now(), updated: Date.now(), links: [] });
+  delete d.sampleKey;
+  d.sections.forEach(s => { s.id = uid(); delete s.key; imgsOf(s).forEach(i => i.id = uid()); });   // pictures are shared, never deleted while either card uses them
+  S.cards.push(d); save(); openCard(d.id, 'front', true);
+  setTimeout(() => $('#title')?.select(), 10);
+}
+
+/* ---------- feature: card templates ---------- */
+const STARTER_TEMPLATES = [
+  { name: 'Disease', sections: [['Pathophysiology', 0, 0, 48, 160], ['Risk factors', 52, 0, 48, 160], ['Symptoms', 0, 176, 48, 176], ['Labs and diagnostics', 52, 176, 48, 176], ['Medications', 0, 368, 48, 160], ['Nursing interventions', 52, 368, 48, 160], ['Patient teaching', 0, 544, 100, 128]] },
+  { name: 'Medication', sections: [['Drug class', 0, 0, 48, 120], ['How it works', 52, 0, 48, 120], ['Used for', 0, 136, 48, 152], ['Side effects', 52, 136, 48, 152], ['Nursing considerations', 0, 304, 48, 176], ['Patient teaching', 52, 304, 48, 176]] }
+];
+function ensureTemplates() {
+  if (!FEAT.templates || Array.isArray(S.templates)) return;
+  S.templates = STARTER_TEMPLATES.map(t => ({ id: uid(), name: t.name, sections: t.sections.map(([heading, x, y, w, h]) => ({ type: SECTION_TYPES.includes(heading) ? heading : 'Custom', heading, body: '', x, y, w, h })) }));
+}
+const tplSections = (t, dy = 0) => t.sections.map(s => ({ id: uid(), type: s.type, heading: s.heading, body: s.body || '', x: s.x, y: s.y + dy, w: s.w, h: s.h }));
+function applyTemplate(c, t) {
+  if (!t) return;
+  c.sections.push(...tplSections(t, c.sections.length ? bottomOf(c.sections) + 16 : 0));
+  touch(c); UI.face = 'back'; renderView();
+  $('#canvas .sec textarea')?.focus();
+}
+function saveTemplate(c) {
+  if (!c.sections.length) return modal(`<h2>Nothing to save yet</h2><p>Add some sections to the back of this card first. The template keeps their headings, sizes and places.</p><div class="row"><button class="primary" autofocus>OK</button></div>`, (b, close) => $('button', b).onclick = close);
+  modal(`<h2>Save as a template</h2><form><label class="muted" for="tpName">Template name</label><input type="text" id="tpName" value="${esc(c.title.trim())}" placeholder="e.g. Disease, Medication, Lab value" autofocus>
+    <p class="muted">Saves the ${c.sections.length} section${c.sections.length > 1 ? 's' : ''} on the back: headings, sizes and places.</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tpBody"> Also keep the notes text (pictures are not copied)</label>
+    <div class="row"><button type="button" class="cancel">Cancel</button><button class="primary">Save template</button></div></form>`, (b, close) => {
+    $('#tpName', b).select(); $('.cancel', b).onclick = close;
+    $('form', b).onsubmit = e => {
+      e.preventDefault();
+      const name = $('#tpName', b).value.trim(); if (!name) return $('#tpName', b).focus();
+      const keep = $('#tpBody', b).checked;
+      const top = Math.min(...c.sections.map(s => s.y));
+      const t = { id: uid(), name, sections: c.sections.map(s => ({ type: s.type, heading: s.heading, body: keep ? s.body : '', x: s.x, y: s.y - top, w: s.w, h: s.h })) };
+      ensureTemplates();
+      const old = S.templates.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+      old >= 0 ? S.templates.splice(old, 1, t) : S.templates.push(t);
+      save(); close(); setStatus(`Template “${name}” saved`);
+    };
+  });
+}
+function templatePicker(title, onPick) {
+  ensureTemplates();
+  const draw = (b, close) => {
+    b.innerHTML = `<h2>${esc(title)}</h2>${S.templates.length ? `<div class="tplgrid">${S.templates.map(t => `<button data-pick="${t.id}"><b>${esc(t.name)}</b><span class="muted">${esc(t.sections.map(s => s.heading).join(', '))}</span></button>`).join('')}</div>`
+      : '<p>No templates yet. Open a card, then use ⋯ › “Save as template”.</p>'}
+      <div class="row"><button class="ghost" id="tpManage">Manage templates</button><button class="cancel">Cancel</button></div>`;
+    $('.cancel', b).onclick = close;
+    $('#tpManage', b).onclick = () => manageTemplates();
+    $$('[data-pick]', b).forEach(x => x.onclick = () => { close(); onPick(S.templates.find(t => t.id === x.dataset.pick)); });
+  };
+  modal('', draw);
+}
+function manageTemplates() {
+  ensureTemplates();
+  const draw = (b, close) => {
+    b.innerHTML = `<h2>Card templates</h2><p class="muted">Deleting a template doesn’t change cards you already made with it.</p>
+      ${S.templates.length ? `<div class="srclist">${S.templates.map((t, i) => `<div class="mrow"><span>${esc(t.name)} <span class="muted">· ${t.sections.length} section${t.sections.length === 1 ? '' : 's'}</span></span><span style="display:flex;gap:4px"><button class="mini" data-ren="${i}">Rename</button><button class="mini danger" data-del="${i}">Delete</button></span></div>`).join('')}</div>` : '<p>No templates left.</p>'}
+      <p class="fine">To make a new one, open a card, then use ⋯ › “Save as template”.</p><div class="row"><button class="primary close">Done</button></div>`;
+    $('.close', b).onclick = close;
+    $$('[data-del]', b).forEach(x => x.onclick = () => { S.templates.splice(+x.dataset.del, 1); save(); draw(b, close); if (UI.view.type === 'card') renderView(); });
+    $$('[data-ren]', b).forEach(x => x.onclick = () => { const t = S.templates[+x.dataset.ren]; ask('Rename template', t.name, v => { t.name = v; save(); manageTemplates(); }); });
+  };
+  modal('', draw);
+}
+
+/* ---------- feature: linked cards ---------- */
+function linksHTML(c, readOnly) {
+  if (!FEAT.links) return '';
+  const ls = linksOf(c);
+  if (readOnly) return ls.length ? `<div class="links"><span class="muted">Linked cards</span>${ls.map(id => `<button class="chip" data-peek="${id}">${esc(untitled(card(id)))}</button>`).join('')}</div>` : '';
+  return `<div class="links" id="links"><span class="muted">Linked cards</span>${ls.map(id => `<span class="lchip"><button class="chip" data-go="${id}" title="Open this card">${esc(untitled(card(id)))}</button><button class="lx" data-unlink="${id}" aria-label="Remove link to ${esc(untitled(card(id)))}" title="Remove link">✕</button></span>`).join('')}<button class="mini" id="addLink">+ Link a card</button></div>`;
+}
+function setLink(a, b, on) {
+  for (const [x, y] of [[a, b], [b, a]]) { const l = new Set(linksOf(x)); on ? l.add(y.id) : l.delete(y.id); x.links = [...l]; }
+  touch(a);
+}
+function wireLinks(c) {
+  const box = $('#links'); if (!box) return;
+  box.onclick = e => {
+    const go = e.target.closest('[data-go]'), un = e.target.closest('[data-unlink]');
+    if (go) return openCard(go.dataset.go, UI.face);
+    if (un) { setLink(c, card(un.dataset.unlink), false); return renderView(); }
+    if (e.target.closest('#addLink')) linkPicker(c);
+  };
+}
+function linkPicker(c) {
+  modal(`<h2>Link a card</h2><p class="muted" style="margin-top:0">Links go both ways, so “${esc(untitled(c))}” will show on the other card too.</p>
+    <input type="search" id="lkQ" placeholder="Search card titles" autocomplete="off" autofocus><div class="srclist pick" id="lkList"></div>
+    <div class="row"><button class="cancel">Done</button></div>`, (b, close) => {
+    $('.cancel', b).onclick = () => { close(); renderView(); };
+    const draw = () => {
+      const q = $('#lkQ', b).value.trim().toLowerCase(), have = new Set(linksOf(c));
+      const list = S.cards.filter(x => x !== c && (!q || (x.title + ' ' + cardPath(x)).toLowerCase().includes(q))).sort((x, y) => untitled(x).localeCompare(untitled(y))).slice(0, 60);
+      $('#lkList', b).innerHTML = list.length ? list.map(x => `<button data-lk="${x.id}" class="${have.has(x.id) ? 'on' : ''}" aria-pressed="${have.has(x.id)}"><span>${have.has(x.id) ? '✓ ' : ''}${esc(untitled(x))}</span><span class="muted">${esc(cardPath(x))}</span></button>`).join('') : '<p class="muted">No matching cards.</p>';
+      $$('[data-lk]', b).forEach(x => x.onclick = () => { const o = card(x.dataset.lk); setLink(c, o, !have.has(o.id)); draw(); });
+    };
+    $('#lkQ', b).oninput = draw; draw();
+  });
+}
+
+/* ---------- feature: cards from pasted notes ---------- */
+let NG = null;
+function notesSetup(classId, folderId) {
+  if (!S.classes.length) return newClass(c => notesSetup(c.id, null));
+  const cur = UI.view.type === 'card' && card(UI.view.id);
+  if (!classId) { classId = cur ? cur.classId : (UI.scope !== 'all' && cls(UI.scope) ? UI.scope : S.classes[0].id); folderId = cur ? cur.folderId : null; }
+  NG = { where: classId + '|' + (folderId || ''), notes: '', split: 'many', reply: '', cards: null, off: new Set(), err: '' };
+  UI.view = { type: 'fromnotes' }; closeSideMobile(); renderSide(); renderView();
+}
+function renderFromNotes(v) {
+  if (!NG) { UI.view = { type: 'welcome' }; return renderView(); }
+  $('#mobileTitle').textContent = 'Cards from notes';
+  const headings = [...SECTION_TYPES, ...S.customTypes];
+  const mk = () => NotesGen.buildPrompt(NG.notes, { split: NG.split, headings });
+  v.innerHTML = `<div class="session">
+    <div class="panel"><h2>Cards from pasted notes</h2>
+      <p class="muted" style="margin-top:0">Paste a chunk of lecture notes. Your Claude chat splits them into cards and sections for free, and you check them before anything is added.</p>
+      <textarea id="ngNotes" rows="9" style="width:100%" placeholder="Paste your notes here">${esc(NG.notes)}</textarea>
+      <div class="formrow"><label>Put new cards in <select id="ngWhere">${locationOptions(NG.where)}</select></label>
+        <label><input type="radio" name="ngSplit" value="many" ${NG.split === 'many' ? 'checked' : ''}> One card per topic</label>
+        <label><input type="radio" name="ngSplit" value="one" ${NG.split === 'one' ? 'checked' : ''}> All on one card</label></div></div>
+    <div class="panel"><h2>Make the cards with your Claude chat (free)</h2>
+      <ol class="steps">
+        <li><b>Copy the prompt</b> and paste it into a new chat at claude.ai.
+          <div class="ctrls" style="justify-content:flex-start;margin-top:8px"><button class="primary" id="ngCopy" ${NG.notes.trim() ? '' : 'disabled'}>Copy prompt</button><span class="muted" id="ngMsg" role="status">${NG.notes.trim() ? '' : 'Paste your notes above first.'}</span></div>
+          <details><summary>See the prompt</summary><textarea id="ngPrompt" readonly rows="8">${esc(NG.notes.trim() ? mk() : '')}</textarea></details></li>
+        <li><b>Paste Claude's whole reply here</b>, then check it.
+          <textarea id="ngReply" rows="6" placeholder="Paste Claude's reply here">${esc(NG.reply)}</textarea>
+          <div class="ctrls" style="justify-content:flex-start"><button class="primary" id="ngCheck" ${NG.reply.trim() ? '' : 'disabled'}>Check reply</button></div></li>
+      </ol>${NG.err ? `<p class="danger">${esc(NG.err)}</p>` : ''}</div>
+    ${NG.cards ? `<div class="panel"><h2>${NG.cards.length} card${NG.cards.length === 1 ? '' : 's'} ready</h2>
+      <p class="muted" style="margin-top:0">Untick any you don’t want. Compare them with your notes: Claude was told not to add anything, but check doses and values.</p>
+      <div class="srclist" style="max-height:340px">${NG.cards.map((c, i) => `<label><input type="checkbox" data-keep="${i}" ${NG.off.has(i) ? '' : 'checked'}> <span><b>${esc(c.title || 'Untitled card')}</b> <span class="muted">· ${c.sections.length} section${c.sections.length === 1 ? '' : 's'}: ${esc(c.sections.map(s => s.heading).join(', '))}${c.tags.length ? ' · ' + c.tags.map(t => '#' + esc(cleanTag(t))).join(' ') : ''}</span></span></label>`).join('')}</div>
+      <div class="ctrls" style="justify-content:flex-start"><button class="primary" id="ngAdd">Add ${NG.cards.length - NG.off.size} card${NG.cards.length - NG.off.size === 1 ? '' : 's'}</button></div></div>` : ''}</div>`;
+  const nt = $('#ngNotes');
+  nt.oninput = () => { NG.notes = nt.value; const on = !!nt.value.trim(); $('#ngCopy').disabled = !on; $('#ngMsg').textContent = on ? '' : 'Paste your notes above first.'; $('#ngPrompt').value = on ? mk() : ''; };
+  $('#ngWhere').onchange = e => NG.where = e.target.value;
+  $$('[name=ngSplit]', v).forEach(r => r.onchange = () => { NG.split = r.value; if (NG.notes.trim()) $('#ngPrompt').value = mk(); });
+  $('#ngCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(mk()); $('#ngMsg').textContent = 'Copied. Paste it into Claude.'; }
+    catch { $('details', v).open = true; $('#ngPrompt').select(); $('#ngMsg').textContent = 'Copy was blocked here. The prompt is selected below: press Ctrl+C or ⌘C.'; }
+  };
+  const rb = $('#ngReply');
+  rb.oninput = () => { NG.reply = rb.value; $('#ngCheck').disabled = !rb.value.trim(); };
+  $('#ngCheck').onclick = () => { try { NG.cards = NotesGen.parseReply(rb.value); NG.off.clear(); NG.err = ''; } catch (e) { NG.cards = null; NG.err = e.message; } renderView(); $('#ngAdd')?.scrollIntoView({ block: 'nearest' }); };
+  $$('[data-keep]', v).forEach(x => x.onchange = () => { x.checked ? NG.off.delete(+x.dataset.keep) : NG.off.add(+x.dataset.keep); $('#ngAdd').textContent = `Add ${NG.cards.length - NG.off.size} card${NG.cards.length - NG.off.size === 1 ? '' : 's'}`; $('#ngAdd').disabled = NG.off.size === NG.cards.length; });
+  $('#ngAdd') && ($('#ngAdd').onclick = () => {
+    const [classId, folderId] = NG.where.split('|');
+    const made = NG.cards.filter((_, i) => !NG.off.has(i)).map(x => ({ id: uid(), classId, folderId: folderId || null, title: x.title, created: Date.now(), updated: Date.now(),
+      tags: [...new Set(x.tags.map(cleanTag).filter(Boolean))],
+      sections: NotesGen.layout(x.sections).map(s => { const std = SECTION_TYPES.find(t => t.toLowerCase() === s.heading.toLowerCase()); return { id: uid(), type: std || 'Custom', heading: std || s.heading, body: s.body, x: s.x, y: s.y, w: s.w, h: s.h }; }) }));
+    if (!made.length) return;
+    S.cards.push(...made); S.ui.expanded[classId] = true; if (folderId) descParents(folderId).forEach(id => S.ui.expanded[id] = true);
+    NG = null; save(); openCard(made[0].id, 'back'); setStatus(`Added ${made.length} card${made.length === 1 ? '' : 's'} from your notes`);
+  });
+}
+
+/* ---------- menus that collect the extras ---------- */
+const QUICK_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'Option+N' : 'Alt+N';
+function addMoreItems(classId, folderId) {
+  return [
+    ...(FEAT.templates ? [{ label: 'New card from a template…', run: () => templatePicker('New card from a template', t => newCard(classId, folderId, t)) }] : []),
+    ...(FEAT.fromNotes ? [{ label: 'Cards from pasted notes…', run: () => notesSetup(classId, folderId) }] : [])
+  ];
+}
+function cardExtraItems(c) {
+  const items = [
+    ...(FEAT.duplicate ? [{ label: 'Duplicate card', run: () => duplicateCard(c) }] : []),
+    ...(FEAT.links ? [{ label: 'Link to another card…', run: () => linkPicker(c) }] : []),
+    ...(FEAT.templates ? [{ label: 'Save as template…', run: () => saveTemplate(c) }, { label: 'Add sections from a template…', run: () => templatePicker('Add sections from a template', t => { openCard(c.id, 'back'); applyTemplate(c, t); }) }] : [])
+  ];
+  return items.length ? ['-', ...items, '-'] : [];
+}
+function newCardMenu(anchor) {
+  showMenu(anchor, [{ label: `Blank card${FEAT.quickAdd ? '   (' + QUICK_KEY + ')' : ''}`, run: () => newCard() }, ...addMoreItems(null, null)]);
+}
+
+/* ---------- feature: quick add ---------- */
+document.addEventListener('keydown', e => {
+  if (!FEAT.quickAdd || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== 'KeyN') return;
+  if (!$('#modal').hidden || !$('#auth').hidden) return;
+  e.preventDefault(); newCard();
+});
+
 /* ---------- views ---------- */
 function renderWelcome(v) {
   $('#mobileTitle').textContent = 'Study cards';
@@ -774,15 +1123,18 @@ function renderView() {
   else if (t === 'quizsetup') renderQuizSetup(v);
   else if (t === 'quizview') renderQuizView(v);
   else if (t === 'quiz') renderQuiz(v);
+  else if (t === 'fromnotes' && FEAT.fromNotes) renderFromNotes(v);
   else renderWelcome(v);
 }
-function renderAll() { renderSide(); renderView(); }
+function renderAll() { ensureTemplates(); renderSide(); renderView(); }
 function closeSideMobile() { $('#app').classList.remove('side-open'); $('#scrim').hidden = true; }
 
 /* ---------- wiring ---------- */
 $('#side').addEventListener('click', sideClick);
 $('#side').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.node,.res')) sideClick(e); });
 $('#newCard').onclick = () => newCard();
+if (FEAT.quickAdd) $('#newCard').title = `New card in the current folder (${QUICK_KEY})`;
+if (addMoreItems(null, null).length) { $('#newMore').hidden = false; $('#newMore').onclick = e => newCardMenu(e.currentTarget); }
 $('#newClass').onclick = () => newClass();
 $('#selectMode').onclick = () => { UI.selectMode = !UI.selectMode; if (!UI.selectMode) UI.selected.clear(); renderSide(); };
 $('#search').oninput = e => { UI.search = e.target.value; renderSide(); };

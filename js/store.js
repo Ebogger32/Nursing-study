@@ -19,7 +19,10 @@
       c.tags = Array.isArray(c.tags) ? c.tags : [];
       c.sections = Array.isArray(c.sections) ? c.sections : [];
       c.title = c.title || '';
+      if (c.links !== undefined && !Array.isArray(c.links)) delete c.links;
+      for (const sec of c.sections) if (sec.images !== undefined && !Array.isArray(sec.images)) delete sec.images;
     }
+    if (s.templates !== undefined && !Array.isArray(s.templates)) delete s.templates;
     s.customTypes = Array.isArray(s.customTypes) ? s.customTypes.filter(x => typeof x === 'string' && x.trim()) : [];
     for (const q of s.quizzes) q.attempts = Array.isArray(q.attempts) ? q.attempts : [];
     s.version = 1;
