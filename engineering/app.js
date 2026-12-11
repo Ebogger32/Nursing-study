@@ -58,6 +58,7 @@
     <div class="e-body">
       <aside class="e-side" aria-label="Engineering cards">
         <div class="e-side-top"><span class="e-brand"><span class="e-logo" aria-hidden="true"></span>FE study cards</span><button class="icon e-mob" data-act="closeSide" aria-label="Close">✕</button></div>
+        <button class="e-rmode" data-act="reviewMode" role="switch" aria-checked="false" title="Review mode: tap a topic, folder or card to study it as flip cards. Editing is hidden until you turn it off."><span class="e-sw" aria-hidden="true"></span>Review mode</button>
         <button class="primary" data-act="new">+ New card</button>
         <input type="search" class="e-search" placeholder="Search titles, notes, equations" autocomplete="off" aria-label="Search Engineering cards">
         <div class="e-side-head"><span class="e-list-title">Cards</span><span class="e-head-btns"><button class="mini" data-act="newFolder" title="New folder">+ Folder</button><button class="mini" data-act="select" title="Select cards to review or quiz">Select</button></span></div>
@@ -74,7 +75,7 @@
       </aside>
       <div class="e-scrim" hidden></div>
       <main class="e-main">
-        <div class="e-mtop e-mob"><button class="icon" data-act="openSide" aria-label="Open card list">☰</button><span class="e-mtitle">Engineering</span></div>
+        <div class="e-mtop e-mob"><button class="icon" data-act="openSide" aria-label="Open card list">☰</button><span class="e-mtitle">Engineering</span><button class="e-rmode" data-act="reviewMode" role="switch" aria-checked="false" title="Review mode: tap a topic, folder or card to study it as flip cards. Editing is hidden until you turn it off."><span class="e-sw" aria-hidden="true"></span>Review mode</button></div>
         <div class="e-view"></div>
       </main>
     </div>
@@ -126,6 +127,7 @@
     const b = e.target.closest('[data-topic]'); if (!b) return;
     S.ui.topic = b.dataset.topic; UI.select = false; UI.selected.clear(); save();
     UI.view = { type: 'home' }; renderAll();
+    if (S.ui.reviewMode) reviewScope();
   };
 
   /* ---------- sidebar ---------- */
@@ -224,6 +226,11 @@
       return;
     }
     const tg = t.closest('[data-toggle]');
+    if (tg && S.ui.reviewMode && !t.closest('.e-tw, input')) {     // review mode: tapping a folder or topic studies it
+      const k = tg.dataset.toggle;
+      if (k.startsWith('T:')) { const tid = k.slice(2); return startReview(orderedIds(tid, null), topic(tid).name); }
+      const f = fol(k); if (f) { S.ui.expanded[f.id] = true; const ids = orderedIds(f.topic, f.id); return ids.length ? startReview(ids, f.name) : status('This folder has no cards yet.'); }
+    }
     if (tg && !t.closest('input')) { const k = tg.dataset.toggle; S.ui.expanded[k] = k.startsWith('T:') ? S.ui.expanded[k] === false : !S.ui.expanded[k]; save(); return renderSide(); }
     const sel = t.closest('[data-sel]'); if (sel) { sel.checked ? UI.selected.add(sel.dataset.sel) : UI.selected.delete(sel.dataset.sel); return renderSide(); }
     const act = t.closest('[data-act]')?.dataset.act;
@@ -233,7 +240,7 @@
   });
   $('.e-side').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.e-node')) { e.preventDefault(); e.target.click(); } });
   $('.e-search').oninput = e => { UI.search = e.target.value; renderSide(); };
-  $('.e-mtop').onclick = e => { if (e.target.closest('[data-act="openSide"]')) openSide(); };
+  $('.e-mtop').onclick = e => { if (e.target.closest('[data-act="openSide"]')) openSide(); else if (e.target.closest('[data-act="reviewMode"]')) setReviewMode(!S.ui.reviewMode); };
   $('.e-scrim').onclick = closeSide;
   function openSide() { root.classList.add('side-open'); $('.e-scrim').hidden = false; }
   function closeSide() { root.classList.remove('side-open'); $('.e-scrim').hidden = true; }
@@ -241,6 +248,7 @@
     if (act === 'new') return newCard(curTopic() === 'all' ? null : curTopic());
     if (act === 'newFolder') return curTopic() === 'all' ? pickTopic('New folder: which topic?', id => newFolder(id, null)) : newFolder(curTopic(), null);
     if (act === 'closeSide') return closeSide();
+    if (act === 'reviewMode') return setReviewMode(!S.ui.reviewMode);
     if (act === 'select') { UI.select = !UI.select; if (!UI.select) UI.selected.clear(); return renderSide(); }
     if (act === 'selAll') { listed().forEach(c => UI.selected.add(c.id)); return renderSide(); }
     if (act === 'selReview') return startReview([...UI.selected], `${UI.selected.size} selected card${UI.selected.size === 1 ? '' : 's'}`);
@@ -409,8 +417,9 @@
       save(); renderAll();
     });
   }
-  function openCard(id, focusTitle) {
+  function openCard(id, focusTitle, force) {
     if (!card(id)) return;
+    if (S.ui.reviewMode && !focusTitle && !force) return reviewFrom(id);
     UI.view = { type: 'card', id }; S.ui.lastCardId = id; save(); closeSide(); renderSide(); renderView();
     if (focusTitle) setTimeout(() => $('.e-title')?.focus(), 30);
   }
@@ -633,6 +642,42 @@
 
   /* ---------- review ---------- */
   let RV = null;
+  /* ---------- review mode: one switch for the whole Engineering side ---------- */
+  // Cards in the order the sidebar shows them: each folder's subfolders and cards, then the loose cards.
+  function orderedIds(t, pid) {
+    if (t === 'all') return D.TOPICS.flatMap(x => orderedIds(x.id, null));
+    return subfolders(t, pid).flatMap(f => orderedIds(t, f.id)).concat(cardsIn(t, pid).map(c => c.id));
+  }
+  const scopeLabel = () => curTopic() === 'all' ? 'All topics' : topic(curTopic()).name;
+  function reviewScope(startId) {
+    const ids = orderedIds(curTopic(), null);
+    if (!ids.length) { UI.view = { type: 'home' }; renderAll(); return; }
+    startReview(ids, scopeLabel());
+    if (startId && ids.includes(startId)) { RV.i = ids.indexOf(startId); renderView(); }
+  }
+  function reviewFrom(id) {
+    if (UI.view.type === 'review' && RV && RV.i < RV.ids.length && RV.ids.includes(id)) { RV.i = RV.ids.indexOf(id); RV.flipped = false; closeSide(); renderSide(); return renderView(); }
+    const c = card(id);
+    if (curTopic() !== 'all' && c.topic !== curTopic()) { S.ui.topic = c.topic; save(); renderTopics(); }
+    reviewScope(id);
+  }
+  function paintReviewMode() {
+    const on = !!S.ui.reviewMode;
+    root.classList.toggle('e-rm', on);
+    $$('.e-rmode').forEach(b => { b.setAttribute('aria-checked', on); b.classList.toggle('on', on); });
+  }
+  function setReviewMode(on) {
+    S.ui.reviewMode = !!on; UI.select = false; UI.selected.clear(); save(); paintReviewMode();
+    if (on) {
+      const cur = UI.view.type === 'card' ? UI.view.id : null;
+      if (UI.view.type !== 'review') reviewScope(cur); else renderSide();
+      status('Review mode on: tap a topic, folder or card to study it');
+    } else {
+      const cur = UI.view.type === 'review' && RV && RV.ids[Math.min(RV.i, RV.ids.length - 1)];
+      if (cur && card(cur)) openCard(cur, false, true); else { UI.view = { type: 'home' }; renderAll(); }
+      status('Review mode off: editing is back');
+    }
+  }
   function startReview(ids, label) {
     ids = ids.filter(card); if (!ids.length) return;
     RV = { ids, i: 0, flipped: false, label, marks: {} };
@@ -643,7 +688,7 @@
     if (RV.i >= RV.ids.length) {
       const again = RV.ids.filter(id => RV.marks[id] === 'again');
       v.innerHTML = `<div class="e-panel"><h2>Review done: ${esc(RV.label)}</h2><p>${RV.ids.length - again.length} got it · ${again.length} to go over again</p>
-        <div class="e-row left">${again.length ? '<button class="primary" data-r="again">Review the ones to go over</button>' : ''}<button data-r="restart">Start over</button><button data-r="home">Done</button></div></div>`;
+        <div class="e-row left">${again.length ? '<button class="primary" data-r="again">Review the ones to go over</button>' : ''}<button data-r="restart">Start over</button>${S.ui.reviewMode ? '' : '<button data-r="home">Done</button>'}</div></div>`;
       v.onclick = e => { const r = e.target.closest('[data-r]')?.dataset.r; if (r === 'again') startReview(again, RV.label + ' (again)'); else if (r === 'restart') startReview(RV.ids, RV.label); else if (r === 'home') { UI.view = { type: 'home' }; renderAll(); } };
       return;
     }
@@ -899,7 +944,7 @@
     else renderHome(v);
     if (t !== 'card') v.scrollTop = 0;
   }
-  function renderAll() { renderTopics(); renderSide(); renderView(); renderFootNote(); }
+  function renderAll() { paintReviewMode(); renderTopics(); renderSide(); renderView(); renderFootNote(); }
 
   /* ---------- start ---------- */
   let loadedFor = undefined;
@@ -915,6 +960,7 @@
     } catch (e) { S = EngStoreUtil.emptyState(); status(e.message, true); }
     UI.view = S.ui.lastCardId && card(S.ui.lastCardId) ? { type: 'card', id: S.ui.lastCardId } : { type: 'home' };
     renderAll();
+    if (S.ui.reviewMode) reviewScope(S.ui.lastCardId);
   }
   renderAll();
   if (ST.kind === 'server') {

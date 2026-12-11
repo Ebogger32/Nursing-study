@@ -88,6 +88,8 @@ The switch at the top of the page flips between **Nursing** (the app above, unch
 
 **Folders**: inside each topic you can make folders and subfolders (+ Folder, or ⋯ on a topic or folder). Drag a card onto a folder with the mouse, or use ⋯ > Move to… (also on phones), or the Folder menu at the top of a card. Folders can be reviewed, quizzed, renamed, moved and deleted, like on the Nursing side.
 
+**Review mode**: the switch at the top of the Engineering sidebar (top bar on phones) turns the whole side into flip cards. Tapping a topic, folder or card studies it, and editing buttons are hidden until you switch it off. It stays on after a reload.
+
 **Two devices**: before each save, the app checks whether another device saved in the meantime and combines the two (the newer edit of each card or folder wins, deletions are remembered in `deleted[]`).
 
 **Saving to your account**: run `engineering-setup.sql` once in the Supabase SQL Editor. It only creates the new `engineering_state` table with the same privacy rules as `study_state`, and does not touch Nursing data. Until then, Engineering cards are saved on the device they were made on and are sent to your account automatically once the table exists.

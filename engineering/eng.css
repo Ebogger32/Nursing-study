@@ -214,3 +214,14 @@ math-field.e-mf::part(menu-toggle){display:none}
   .e-rtitle{font-size:24px}
 }
 @media(prefers-reduced-motion:reduce){.e-side{transition:none}}
+
+/* review mode switch; when on, editing controls are hidden */
+.e-rmode{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px 4px 6px;border-radius:999px;font-size:13.5px;font-weight:600;background:var(--paper);align-self:flex-start}
+.e-sw{position:relative;width:30px;height:18px;border-radius:999px;background:var(--line);flex:none;transition:background .15s}
+.e-sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.e-rmode.on{border-color:var(--eacc);color:var(--eacc)}
+.e-rmode.on .e-sw{background:var(--eacc)}
+.e-rmode.on .e-sw::after{transform:translateX(12px)}
+.e-mtop .e-rmode{margin-left:auto;font-size:12.5px;min-height:30px}
+#eng.e-rm [data-act="new"],#eng.e-rm [data-act="newFolder"],#eng.e-rm [data-act="select"],#eng.e-rm .e-list .e-more,#eng.e-rm [data-h="new"],#eng.e-rm [data-h="samples"],#eng.e-rm [data-r="edit"]{display:none!important}
+#eng.e-rm .e-list .e-fold .e-node-t,#eng.e-rm .e-list .e-topnode .e-node-t{text-decoration:underline dotted var(--muted);text-underline-offset:3px}
