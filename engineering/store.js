@@ -7,17 +7,22 @@
 (function () {
   const KEY = 'engineering-study:v1', TABLE = 'engineering_state';
 
-  function emptyState() { return { version: 1, cards: [], quizzes: [], deleted: [], ui: { topic: 'all', lastCardId: null } }; }
+  function emptyState() { return { version: 1, cards: [], folders: [], quizzes: [], deleted: [], ui: { topic: 'all', lastCardId: null, expanded: {} } }; }
   function migrate(d) {
     const s = Object.assign(emptyState(), d || {});
     s.ui = Object.assign({ topic: 'all', lastCardId: null }, s.ui || {});
+    if (!s.ui.expanded || typeof s.ui.expanded !== 'object') s.ui.expanded = {};
     if (!Array.isArray(s.cards)) s.cards = [];
+    if (!Array.isArray(s.folders)) s.folders = [];
+    const fids = new Set(s.folders.map(f => f.id));
+    for (const f of s.folders) { f.name = f.name || 'Folder'; f.parentId = f.parentId && fids.has(f.parentId) && f.parentId !== f.id ? f.parentId : null; }
     if (!Array.isArray(s.quizzes)) s.quizzes = [];
     for (const c of s.cards) {
       c.title = c.title || ''; c.tags = Array.isArray(c.tags) ? c.tags : [];
       c.blocks = Array.isArray(c.blocks) ? c.blocks : [];
       c.vars = Array.isArray(c.vars) ? c.vars : [];
       c.varIgnore = Array.isArray(c.varIgnore) ? c.varIgnore : [];
+      c.folderId = c.folderId && fids.has(c.folderId) ? c.folderId : null;   // folder gone: the card stays, at the top of its topic
     }
     for (const q of s.quizzes) q.attempts = Array.isArray(q.attempts) ? q.attempts : [];
     if (!Array.isArray(s.deleted)) s.deleted = [];
@@ -35,6 +40,8 @@
     const alive = x => !(x.id in gone) || gone[x.id] < (x.updated || 0);
     const cards = new Map(a.cards.map(c => [c.id, c]));
     for (const c of b.cards) { const m = cards.get(c.id); if (!m || (c.updated || 0) > (m.updated || 0)) cards.set(c.id, c); }
+    const folders = new Map(a.folders.map(f => [f.id, f]));
+    for (const f of b.folders) { const m = folders.get(f.id); if (!m || (f.updated || 0) > (m.updated || 0)) folders.set(f.id, f); }
     const quizzes = new Map(a.quizzes.map(q => [q.id, q]));
     for (const q of b.quizzes) {
       const m = quizzes.get(q.id);
@@ -45,8 +52,10 @@
     }
     a.cards = [...cards.values()].filter(alive);
     a.quizzes = [...quizzes.values()].filter(q => !(q.id in gone));
+    a.folders = [...folders.values()].filter(alive);
+    a.ui.expanded = Object.assign({}, b.ui.expanded, a.ui.expanded);
     a.deleted = Object.keys(gone).map(id => ({ id, at: gone[id] }));
-    return a;
+    return migrate(a);   // tidies cards whose folder was deleted elsewhere
   }
 
   const canStore = (function () { try { localStorage.setItem(KEY + ':t', '1'); localStorage.removeItem(KEY + ':t'); return true; } catch (e) { return false; } })();

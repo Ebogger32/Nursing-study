@@ -18,6 +18,17 @@
   const UI = { view: { type: 'home' }, search: '', select: false, selected: new Set() };
   const card = id => S.cards.find(c => c.id === id);
   const quiz = id => S.quizzes.find(q => q.id === id);
+  // folders: each belongs to one topic and can hold subfolders; a card's folderId is null at the top of its topic
+  const fol = id => S.folders.find(f => f.id === id);
+  const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+  const cardFolder = c => { const f = c.folderId && fol(c.folderId); return f && f.topic === c.topic ? f.id : null; };
+  const subfolders = (t, pid) => S.folders.filter(f => f.topic === t && (f.parentId || null) === (pid || null)).sort((a, b) => byName(a.name, b.name));
+  const cardsIn = (t, fid) => S.cards.filter(c => c.topic === t && cardFolder(c) === (fid || null)).sort((a, b) => byName(untitled(a), untitled(b)));
+  function descFolders(fid) { const out = [fid]; for (let i = 0; i < out.length; i++) S.folders.filter(f => f.parentId === out[i]).forEach(f => out.push(f.id)); return out; }
+  const cardsUnderFolder = fid => { const ids = new Set(descFolders(fid)); return S.cards.filter(c => ids.has(cardFolder(c))); };
+  function folderPath(fid) { const p = []; let f = fol(fid), n = 0; while (f && n++ < 50) { p.unshift(f.name); f = fol(f.parentId); } return p; }
+  function openParents(fid) { let f = fol(fid), n = 0; while (f && n++ < 50) { S.ui.expanded[f.id] = true; f = fol(f.parentId); } }
+  const cardWhere = c => [(topic(c.topic) || {}).name || '?', ...(cardFolder(c) ? folderPath(cardFolder(c)) : [])].join(' / ');
   const curTopic = () => S.ui.topic && topic(S.ui.topic) ? S.ui.topic : 'all';
 
   /* ---------- saving ---------- */
@@ -47,9 +58,10 @@
     <div class="e-body">
       <aside class="e-side" aria-label="Engineering cards">
         <div class="e-side-top"><span class="e-brand"><span class="e-logo" aria-hidden="true"></span>FE study cards</span><button class="icon e-mob" data-act="closeSide" aria-label="Close">✕</button></div>
+        <button class="e-rmode" data-act="reviewMode" role="switch" aria-checked="false" title="Review mode: tap a topic, folder or card to study it as flip cards. Editing is hidden until you turn it off."><span class="e-sw" aria-hidden="true"></span>Review mode</button>
         <button class="primary" data-act="new">+ New card</button>
         <input type="search" class="e-search" placeholder="Search titles, notes, equations" autocomplete="off" aria-label="Search Engineering cards">
-        <div class="e-side-head"><span class="e-list-title">Cards</span><button class="mini" data-act="select" title="Select cards to review or quiz">Select</button></div>
+        <div class="e-side-head"><span class="e-list-title">Cards</span><span class="e-head-btns"><button class="mini" data-act="newFolder" title="New folder">+ Folder</button><button class="mini" data-act="select" title="Select cards to review or quiz">Select</button></span></div>
         <div class="e-selbar" hidden></div>
         <div class="e-list"></div>
         <div class="e-side-head"><span>Saved quizzes</span></div>
@@ -63,7 +75,7 @@
       </aside>
       <div class="e-scrim" hidden></div>
       <main class="e-main">
-        <div class="e-mtop e-mob"><button class="icon" data-act="openSide" aria-label="Open card list">☰</button><span class="e-mtitle">Engineering</span></div>
+        <div class="e-mtop e-mob"><button class="icon" data-act="openSide" aria-label="Open card list">☰</button><span class="e-mtitle">Engineering</span><button class="e-rmode" data-act="reviewMode" role="switch" aria-checked="false" title="Review mode: tap a topic, folder or card to study it as flip cards. Editing is hidden until you turn it off."><span class="e-sw" aria-hidden="true"></span>Review mode</button></div>
         <div class="e-view"></div>
       </main>
     </div>
@@ -115,6 +127,7 @@
     const b = e.target.closest('[data-topic]'); if (!b) return;
     S.ui.topic = b.dataset.topic; UI.select = false; UI.selected.clear(); save();
     UI.view = { type: 'home' }; renderAll();
+    if (S.ui.reviewMode) reviewScope();
   };
 
   /* ---------- sidebar ---------- */
@@ -127,12 +140,36 @@
   function renderSide() {
     const t = curTopic(), list = listed(), open = UI.view.type === 'card' ? UI.view.id : null;
     $('.e-list-title').textContent = t === 'all' ? 'All cards' : topic(t).name;
-    $('.e-list').innerHTML = list.length ? list.map(c => `<div class="e-node ${c.id === open ? 'on' : ''}" data-card="${c.id}" tabindex="0">
-        ${UI.select ? `<input type="checkbox" data-sel="${c.id}" ${UI.selected.has(c.id) ? 'checked' : ''} aria-label="Select ${esc(untitled(c))}">` : ''}
+    const cardNode = (c, d, where) => `<div class="e-node ${c.id === open ? 'on' : ''}" style="padding-left:${8 + d * 14}px" data-card="${c.id}" data-drop="${c.topic}|${cardFolder(c) || ''}" tabindex="0">
+        ${UI.select ? `<input type="checkbox" data-sel="${c.id}" ${UI.selected.has(c.id) ? 'checked' : ''} aria-label="Select ${esc(untitled(c))}">` : '<span class="e-tw"></span>'}
         <span class="e-node-t">${esc(untitled(c))}${c.sample ? ' <span class="e-badge">Sample</span>' : ''}</span>
-        ${t === 'all' ? `<span class="e-node-s">${esc((topic(c.topic) || {}).short || '')}</span>` : ''}
-        <button class="e-more" data-more="${c.id}" aria-label="More for ${esc(untitled(c))}">⋯</button></div>`).join('')
-      : `<p class="fine">${UI.search ? 'No cards match.' : 'No cards here yet.'}</p>`;
+        ${where ? `<span class="e-node-s" title="${esc(cardWhere(c))}">${esc(where)}</span>` : ''}
+        <button class="e-more" data-more="card:${c.id}" aria-label="More for ${esc(untitled(c))}">⋯</button></div>`;
+    const folderNodes = (tid, pid, d) => subfolders(tid, pid).map(f => {
+      const isOpen = !!S.ui.expanded[f.id], n = cardsUnderFolder(f.id).length;
+      return `<div class="e-node e-fold" style="padding-left:${8 + d * 14}px" data-toggle="${f.id}" data-drop="${tid}|${f.id}" tabindex="0" aria-expanded="${isOpen}">
+        <span class="e-tw">${isOpen ? '▼' : '▶'}</span><span class="e-node-t">${esc(f.name)}</span>${n ? `<span class="e-node-s">${n}</span>` : ''}
+        <button class="e-more" data-more="folder:${f.id}" aria-label="Folder options for ${esc(f.name)}">⋯</button></div>` +
+        (isOpen ? folderNodes(tid, f.id, d + 1) + cardsIn(tid, f.id).map(c => cardNode(c, d + 1)).join('') : '');
+    }).join('');
+    let html;
+    if (UI.search.trim()) {        // searching: a flat list, with where each card lives
+      html = list.length ? list.map(c => cardNode(c, 0, (t === 'all' ? ((topic(c.topic) || {}).short || '') : '') + (cardFolder(c) ? (t === 'all' ? ' / ' : '') + folderPath(cardFolder(c)).slice(-1)[0] : ''))).join('') : '<p class="fine">No cards match.</p>';
+    } else if (t !== 'all') {
+      html = folderNodes(t, null, 0) + cardsIn(t, null).map(c => cardNode(c, 0)).join('');
+      if (!html) html = '<p class="fine">No cards here yet. Use + New card, or + Folder to sort them.</p>';
+    } else {
+      const used = D.TOPICS.filter(x => S.cards.some(c => c.topic === x.id) || S.folders.some(f => f.topic === x.id));
+      html = used.length ? used.map(x => {
+        const key = 'T:' + x.id, isOpen = S.ui.expanded[key] !== false, n = S.cards.filter(c => c.topic === x.id).length;
+        return `<div class="e-node e-topnode" data-toggle="${key}" data-drop="${x.id}|" tabindex="0" aria-expanded="${isOpen}">
+          <span class="e-tw">${isOpen ? '▼' : '▶'}</span><span class="e-node-t">${esc(x.name)}</span><span class="e-node-s">${n}</span>
+          <button class="e-more" data-more="topic:${x.id}" aria-label="Options for ${esc(x.name)}">⋯</button></div>` +
+          (isOpen ? folderNodes(x.id, null, 1) + cardsIn(x.id, null).map(c => cardNode(c, 1)).join('') : '');
+      }).join('') : '<p class="fine">No cards here yet.</p>';
+    }
+    $('.e-list').innerHTML = html;
+    markDrag();
     const sb = $('.e-selbar');
     sb.hidden = !UI.select;
     if (UI.select) sb.innerHTML = `<span>${UI.selected.size} selected</span><button class="mini" data-act="selAll">All</button><button class="mini" data-act="selReview" ${UI.selected.size ? '' : 'disabled'}>Review</button><button class="mini" data-act="selQuiz" ${UI.selected.size ? '' : 'disabled'}>Quiz</button>`;
@@ -147,29 +184,71 @@
       { label: 'Open', run: () => openCard(c.id) },
       { label: 'Review this card', run: () => startReview([c.id], untitled(c)) },
       { label: 'Duplicate', run: () => duplicate(c) },
-      { label: 'Move to topic…', run: () => moveDialog(c) },
+      { label: 'Move to…', run: () => moveDialog('card', c) },
       { sep: true },
       { label: 'Delete card', danger: true, run: () => deleteCard(c) }
     ]);
   }
+  function folderMenu(anchor, f) {
+    const ids = () => cardsUnderFolder(f.id).map(x => x.id);
+    menu(anchor, [
+      { label: 'New card here', run: () => newCard(f.topic, f.id) },
+      { label: 'New subfolder', run: () => newFolder(f.topic, f.id) },
+      { sep: true },
+      { label: 'Review this folder', run: () => ids().length ? startReview(ids(), f.name) : note('This folder has no cards yet.') },
+      { label: 'Practice quiz from this folder', run: () => ids().length ? quizSetup(ids(), f.name) : note('This folder has no cards yet.') },
+      { sep: true },
+      { label: 'Rename', run: () => ask('Rename folder', f.name, v => { f.name = v; f.updated = Date.now(); save(); renderAll(); }) },
+      { label: 'Move to…', run: () => moveDialog('folder', f) },
+      { label: 'Delete folder', danger: true, run: () => deleteFolder(f) }
+    ]);
+  }
+  function topicMenu(anchor, tid) {
+    const ids = () => S.cards.filter(c => c.topic === tid).map(x => x.id), name = topic(tid).name;
+    menu(anchor, [
+      { label: 'New card here', run: () => newCard(tid, null) },
+      { label: 'New folder', run: () => newFolder(tid, null) },
+      { sep: true },
+      { label: 'Review this topic', run: () => ids().length ? startReview(ids(), name) : note('No cards in this topic yet.') },
+      { label: 'Practice quiz from this topic', run: () => ids().length ? quizSetup(ids(), name) : note('No cards in this topic yet.') }
+    ]);
+  }
+  const note = t => modal(`<p>${esc(t)}</p><div class="e-row"><button class="primary" data-x>OK</button></div>`, (b, close) => { $('[data-x]', b).onclick = close; });
   $('.e-side').addEventListener('click', e => {
     const t = e.target;
-    const more = t.closest('[data-more]'); if (more) { e.stopPropagation(); return cardMenu(more, card(more.dataset.more)); }
+    const more = t.closest('[data-more]');
+    if (more) {
+      e.stopPropagation();
+      const [k, id] = more.dataset.more.split(':');
+      if (k === 'card' && card(id)) return cardMenu(more, card(id));
+      if (k === 'folder' && fol(id)) return folderMenu(more, fol(id));
+      if (k === 'topic') return topicMenu(more, id);
+      return;
+    }
+    const tg = t.closest('[data-toggle]');
+    if (tg && S.ui.reviewMode && !t.closest('.e-tw, input')) {     // review mode: tapping a folder or topic studies it
+      const k = tg.dataset.toggle;
+      if (k.startsWith('T:')) { const tid = k.slice(2); return startReview(orderedIds(tid, null), topic(tid).name); }
+      const f = fol(k); if (f) { S.ui.expanded[f.id] = true; const ids = orderedIds(f.topic, f.id); return ids.length ? startReview(ids, f.name) : status('This folder has no cards yet.'); }
+    }
+    if (tg && !t.closest('input')) { const k = tg.dataset.toggle; S.ui.expanded[k] = k.startsWith('T:') ? S.ui.expanded[k] === false : !S.ui.expanded[k]; save(); return renderSide(); }
     const sel = t.closest('[data-sel]'); if (sel) { sel.checked ? UI.selected.add(sel.dataset.sel) : UI.selected.delete(sel.dataset.sel); return renderSide(); }
     const act = t.closest('[data-act]')?.dataset.act;
     if (act) return action(act, t.closest('[data-act]'));
     const n = t.closest('[data-card]'); if (n) { if (UI.select) { UI.selected.has(n.dataset.card) ? UI.selected.delete(n.dataset.card) : UI.selected.add(n.dataset.card); return renderSide(); } return openCard(n.dataset.card); }
     const qn = t.closest('[data-quiz]'); if (qn) return quizOverview(qn.dataset.quiz);
   });
-  $('.e-side').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.e-node')) e.target.click(); });
+  $('.e-side').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.e-node')) { e.preventDefault(); e.target.click(); } });
   $('.e-search').oninput = e => { UI.search = e.target.value; renderSide(); };
-  $('.e-mtop').onclick = e => { if (e.target.closest('[data-act="openSide"]')) openSide(); };
+  $('.e-mtop').onclick = e => { if (e.target.closest('[data-act="openSide"]')) openSide(); else if (e.target.closest('[data-act="reviewMode"]')) setReviewMode(!S.ui.reviewMode); };
   $('.e-scrim').onclick = closeSide;
   function openSide() { root.classList.add('side-open'); $('.e-scrim').hidden = false; }
   function closeSide() { root.classList.remove('side-open'); $('.e-scrim').hidden = true; }
   function action(act, el) {
     if (act === 'new') return newCard(curTopic() === 'all' ? null : curTopic());
+    if (act === 'newFolder') return curTopic() === 'all' ? pickTopic('New folder: which topic?', id => newFolder(id, null)) : newFolder(curTopic(), null);
     if (act === 'closeSide') return closeSide();
+    if (act === 'reviewMode') return setReviewMode(!S.ui.reviewMode);
     if (act === 'select') { UI.select = !UI.select; if (!UI.select) UI.selected.clear(); return renderSide(); }
     if (act === 'selAll') { listed().forEach(c => UI.selected.add(c.id)); return renderSide(); }
     if (act === 'selReview') return startReview([...UI.selected], `${UI.selected.size} selected card${UI.selected.size === 1 ? '' : 's'}`);
@@ -178,19 +257,155 @@
     if (act === 'import') return importData();
   }
 
+  /* ---------- drag cards into folders (mouse or pen; on phones use ⋯ > Move to…) ---------- */
+  let PD = null, noClick = false;
+  function dropAt(x, y) {
+    const el = document.elementFromPoint(x, y), n = el && el.closest('.e-list [data-drop]');
+    if (!n) return null;
+    const [t, fid] = n.dataset.drop.split('|');
+    return { t, fid: fid || null, key: n.dataset.drop, node: $(`.e-list [data-toggle="${fid || 'T:' + t}"]`) || (fid ? n : null) };
+  }
+  function lightUp(d) { $$('.e-list .drop-on').forEach(n => n.classList.remove('drop-on')); if (d && d.node) d.node.classList.add('drop-on'); }
+  function markDrag() { if (!PD || !PD.started) return; $$('.e-list [data-card]').forEach(n => { if (PD.ids.includes(n.dataset.card)) n.classList.add('dragging'); }); PD.target = dropAt(PD.mx, PD.my); lightUp(PD.target); }
+  function endDrag() {
+    if (!PD) return;
+    clearTimeout(PD.openT); cancelAnimationFrame(PD.raf);
+    if (PD.ghost) PD.ghost.remove();
+    root.classList.remove('e-dragging');
+    $$('.e-list .drop-on, .e-list .dragging').forEach(n => n.classList.remove('drop-on', 'dragging'));
+    PD = null;
+  }
+  $('.e-list').addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    const n = e.target.closest('[data-card]');
+    if (!n || e.target.closest('.e-more, input')) return;
+    PD = { id: n.dataset.card, x: e.clientX, y: e.clientY, started: false, target: null };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!PD) return;
+    if (!PD.started) {
+      if (Math.hypot(e.clientX - PD.x, e.clientY - PD.y) < 6) return;
+      PD.started = true;
+      PD.ids = UI.select && UI.selected.has(PD.id) ? [...UI.selected].filter(card) : [PD.id];
+      PD.ghost = document.createElement('div'); PD.ghost.className = 'e-ghost';
+      PD.ghost.textContent = PD.ids.length > 1 ? `${PD.ids.length} cards` : untitled(card(PD.id));
+      root.appendChild(PD.ghost); root.classList.add('e-dragging');
+      window.getSelection()?.removeAllRanges();
+    }
+    e.preventDefault();
+    PD.mx = e.clientX; PD.my = e.clientY;
+    PD.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
+    markDrag();
+    const d = PD.target;
+    if ((d && d.key) !== PD.lastKey) {
+      PD.lastKey = d && d.key; clearTimeout(PD.openT);
+      const k = d && (d.fid || 'T:' + d.t);
+      if (k && d.node && (k.startsWith('T:') ? S.ui.expanded[k] === false : !S.ui.expanded[k])) PD.openT = setTimeout(() => { if (!PD) return; S.ui.expanded[k] = true; renderSide(); }, 600);
+    }
+    const side = $('.e-side'), r = side.getBoundingClientRect();
+    cancelAnimationFrame(PD.raf);
+    const edge = e.clientY < r.top + 40 ? -8 : e.clientY > r.bottom - 40 ? 8 : 0;
+    if (edge) { const step = () => { if (!PD) return; side.scrollTop += edge; PD.raf = requestAnimationFrame(step); }; PD.raf = requestAnimationFrame(step); }
+  });
+  document.addEventListener('pointerup', e => {
+    if (!PD) return;
+    const started = PD.started, ids = PD.ids, d = started ? dropAt(e.clientX, e.clientY) : null;
+    endDrag();
+    if (!started) return;
+    noClick = true; setTimeout(() => { noClick = false; }, 0);
+    if (!d) return;
+    const moving = ids.map(card).filter(c => c && !(c.topic === d.t && cardFolder(c) === d.fid));
+    if (!moving.length) return;
+    moveCards(moving, d.t, d.fid); save(); renderAll();
+    const where = d.fid ? folderPath(d.fid).join(' / ') : topic(d.t).name;
+    setTimeout(() => status(`Moved ${moving.length === 1 ? '“' + untitled(moving[0]) + '”' : moving.length + ' cards'} to ${where}`), 700);
+  });
+  document.addEventListener('pointercancel', endDrag);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && PD) endDrag(); });
+  $('.e-side').addEventListener('click', e => { if (noClick) { e.stopPropagation(); e.preventDefault(); noClick = false; } }, true);
+  $('.e-list').addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-card]')) e.preventDefault(); });
+
   /* ---------- cards ---------- */
   function newBlock(kind, heading) { return kind === 'eq' ? { id: uid(), kind: 'eq', heading: heading || 'Equations', latex: '' } : { id: uid(), kind: 'text', heading: heading || 'Notes', body: '' }; }
-  function newCard(topicId) {
+  function newCard(topicId, folderId) {
     const t = topicId || (curTopic() !== 'all' ? curTopic() : null);
     if (!t) return pickTopic('New card: which topic?', id => newCard(id));
-    const c = { id: uid(), topic: t, title: '', tags: [], blocks: [newBlock('eq'), newBlock('text')], vars: [], varIgnore: [], created: Date.now(), updated: Date.now() };
+    if (folderId === undefined) {   // + New card: goes in the folder of the card that is open, if it's in this topic
+      const cur = UI.view.type === 'card' && card(UI.view.id);
+      folderId = cur && cur.topic === t ? cardFolder(cur) : null;
+    }
+    const c = { id: uid(), topic: t, folderId: folderId || null, title: '', tags: [], blocks: [newBlock('eq'), newBlock('text')], vars: [], varIgnore: [], created: Date.now(), updated: Date.now() };
+    if (folderId) openParents(folderId); S.ui.expanded['T:' + t] = true;
     S.cards.push(c); save(); openCard(c.id, true);
+  }
+  function newFolder(t, parentId) {
+    ask(parentId ? `New folder inside “${esc(fol(parentId).name)}”` : `New folder in ${esc(topic(t).name)}`, '', name => {
+      const f = { id: uid(), topic: t, parentId: parentId || null, name, created: Date.now(), updated: Date.now() };
+      S.folders.push(f); openParents(f.id); S.ui.expanded['T:' + t] = true;
+      save(); renderAll();
+    });
+  }
+  // every place a card or folder can go: a topic's top level, or one of its folders
+  function locationOptions(cur, skip) {
+    const no = skip ? new Set(descFolders(skip)) : new Set();
+    let html = '';
+    for (const t of D.TOPICS) {
+      html += `<option value="${t.id}|" ${cur === t.id + '|' ? 'selected' : ''}>${esc(t.name)}</option>`;
+      const walk = (pid, d) => subfolders(t.id, pid).forEach(f => {
+        if (no.has(f.id)) return;
+        const v = t.id + '|' + f.id;
+        html += `<option value="${v}" ${cur === v ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(d)}${esc(t.short || t.name)} / ${esc(folderPath(f.id).join(' / '))}</option>`;
+        walk(f.id, d + 1);
+      });
+      walk(null, 1);
+    }
+    return html;
+  }
+  function moveCards(cs, t, folderId) {
+    for (const c of cs) {
+      const topicChanged = c.topic !== t;
+      c.topic = t; c.folderId = folderId || null; c.updated = Date.now();
+      if (topicChanged) refreshSuggestions(c);
+    }
+    if (folderId) openParents(folderId); S.ui.expanded['T:' + t] = true;
+  }
+  function moveFolder(f, t, parentId) {
+    const ids = new Set(descFolders(f.id));
+    if (parentId && ids.has(parentId)) return;
+    f.parentId = parentId || null;
+    S.folders.forEach(x => { if (ids.has(x.id)) { x.topic = t; x.updated = Date.now(); } });
+    S.cards.forEach(c => { if (ids.has(c.folderId) && c.topic !== t) { c.topic = t; c.updated = Date.now(); refreshSuggestions(c); } });
+    openParents(f.id); S.ui.expanded['T:' + t] = true;
+  }
+  function deleteFolder(f) {
+    const ids = new Set(descFolders(f.id)), cs = S.cards.filter(c => ids.has(cardFolder(c))), n = cs.length;
+    const doIt = () => {
+      const now = Date.now();
+      S.cards = S.cards.filter(c => !cs.includes(c)); S.folders = S.folders.filter(x => !ids.has(x.id));
+      cs.forEach(c => S.deleted.push({ id: c.id, at: now })); ids.forEach(id => S.deleted.push({ id, at: now }));
+      if (UI.view.type === 'card' && !card(UI.view.id)) UI.view = { type: 'home' };
+      save(); renderAll();
+    };
+    if (!n && ids.size === 1) return doIt();
+    confirmBox('Delete folder and its cards?', `“${esc(f.name)}” contains <b>${n} card${n === 1 ? '' : 's'}</b>${ids.size > 1 ? ' and ' + (ids.size - 1) + ' subfolder' + (ids.size > 2 ? 's' : '') : ''}. They will all be deleted.`, 'Delete folder', doIt);
   }
   function pickTopic(title, run) {
     modal(`<h2>${title}</h2><div class="e-pick">${D.TOPICS.map(t => `<button data-t="${t.id}">${esc(t.name)}</button>`).join('')}</div><div class="e-row"><button data-x>Cancel</button></div>`,
       (b, close) => { $('[data-x]', b).onclick = close; $$('[data-t]', b).forEach(x => x.onclick = () => { close(); run(x.dataset.t); }); });
   }
-  function moveDialog(c) { pickTopic(`Move “${esc(untitled(c))}” to`, t => { c.topic = t; refreshSuggestions(c); touch(c); renderAll(); }); }
+  function moveDialog(kind, obj) {
+    const cur = kind === 'card' ? obj.topic + '|' + (cardFolder(obj) || '') : obj.topic + '|' + (obj.parentId || '');
+    modal(`<h2>Move ${kind === 'card' ? 'card' : 'folder'}</h2><p class="fine">${esc(kind === 'card' ? untitled(obj) : obj.name)}</p>
+      <select class="e-dest" aria-label="Move to">${locationOptions(cur, kind === 'folder' ? obj.id : null)}</select>
+      <div class="e-row"><button data-x>Cancel</button><button class="primary" data-ok>Move</button></div>`, (b, close) => {
+      $('[data-x]', b).onclick = close;
+      $('[data-ok]', b).onclick = () => {
+        const [t, fid] = $('.e-dest', b).value.split('|'); close();
+        if (kind === 'card') moveCards([obj], t, fid || null); else moveFolder(obj, t, fid || null);
+        save(); renderAll();
+      };
+    });
+  }
   function duplicate(c) {
     const d = JSON.parse(JSON.stringify(c)); d.id = uid(); d.title = (c.title || 'Untitled card') + ' (copy)'; d.created = d.updated = Date.now(); delete d.sample;
     d.blocks.forEach(b => b.id = uid()); S.cards.push(d); save(); openCard(d.id);
@@ -202,8 +417,9 @@
       save(); renderAll();
     });
   }
-  function openCard(id, focusTitle) {
+  function openCard(id, focusTitle, force) {
     if (!card(id)) return;
+    if (S.ui.reviewMode && !focusTitle && !force) return reviewFrom(id);
     UI.view = { type: 'card', id }; S.ui.lastCardId = id; save(); closeSide(); renderSide(); renderView();
     if (focusTitle) setTimeout(() => $('.e-title')?.focus(), 30);
   }
@@ -299,12 +515,20 @@
       ${b.kind === 'eq' ? '<p class="e-hint fine">Enter = next step on a new line (the = signs line up) · <b>/</b> fraction · <b>^</b> power · <b>_</b> subscript · <b>sqrt</b> root · type <b>theta</b>, <b>Delta</b>, <b>pi</b>… · Tab moves across the = · Backspace at the start of a line joins it to the one above</p>' : ''}
     </div>`;
   }
+  function folderOptions(c) {
+    const cur = cardFolder(c) || '';
+    let html = `<option value="" ${cur ? '' : 'selected'}>None (top of topic)</option>`;
+    const walk = (pid, d) => subfolders(c.topic, pid).forEach(f => { html += `<option value="${f.id}" ${cur === f.id ? 'selected' : ''}>${'\u00a0\u00a0'.repeat(d)}${esc(f.name)}</option>`; walk(f.id, d + 1); });
+    walk(null, 0);
+    return html + '<option value="+">+ New folder…</option>';
+  }
   function renderCard(v) {
     const c = card(UI.view.id); if (!c) { UI.view = { type: 'home' }; return renderView(); }
     $('.e-mtitle').textContent = untitled(c);
     syncVars(c);
     v.innerHTML = `<div class="e-card">
       <div class="e-cardbar"><label class="fine">Topic <select class="e-ctopic">${D.TOPICS.map(t => `<option value="${t.id}" ${t.id === c.topic ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+        <label class="fine">Folder <select class="e-cfolder">${folderOptions(c)}</select></label>
         <span class="e-spacer"></span><button data-cact="review">Review this card</button><button class="e-more2" data-cact="more" aria-label="More">⋯</button></div>
       ${c.sample ? '<p class="e-warn">Sample card written in advance for trying things out. Edit or delete it freely.</p>' : ''}
       <label class="e-lbl" for="eTitle">Front</label>
@@ -351,7 +575,18 @@
     title.oninput = () => { c.title = title.value; $('.e-mtitle').textContent = untitled(c); touch(c); clearTimeout(title._t); title._t = setTimeout(renderSide, 400); };
     title.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('.e-card math-field')?.focus(); } };
     $('.e-tags', v).onchange = e => { c.tags = e.target.value.split(',').map(x => x.trim()).filter(Boolean); touch(c); };
-    $('.e-ctopic', v).onchange = e => { c.topic = e.target.value; S.ui.symSet = null; refreshSuggestions(c); touch(c); renderAll(); };
+    $('.e-ctopic', v).onchange = e => { c.topic = e.target.value; c.folderId = null; S.ui.symSet = null; refreshSuggestions(c); touch(c); renderAll(); };
+    $('.e-cfolder', v).onchange = e => {
+      const val = e.target.value;
+      if (val === '+') {
+        e.target.value = cardFolder(c) || '';
+        return ask(`New folder in ${esc(topic(c.topic).name)}`, '', name => {
+          const f = { id: uid(), topic: c.topic, parentId: null, name, created: Date.now(), updated: Date.now() };
+          S.folders.push(f); moveCards([c], c.topic, f.id); save(); renderSide(); $('.e-cfolder').innerHTML = folderOptions(c);
+        });
+      }
+      moveCards([c], c.topic, val || null); save(); renderSide();
+    };
     $('.e-setpick', v).onchange = e => {
       S.ui.symSet = e.target.value; S.ui.symSetFor = c.id; save();
       const row = $('.e-symrow2', v); row.dataset.for = e.target.value; row.innerHTML = symBtns(D.SETS[e.target.value] || [], e.target.value);
@@ -407,6 +642,42 @@
 
   /* ---------- review ---------- */
   let RV = null;
+  /* ---------- review mode: one switch for the whole Engineering side ---------- */
+  // Cards in the order the sidebar shows them: each folder's subfolders and cards, then the loose cards.
+  function orderedIds(t, pid) {
+    if (t === 'all') return D.TOPICS.flatMap(x => orderedIds(x.id, null));
+    return subfolders(t, pid).flatMap(f => orderedIds(t, f.id)).concat(cardsIn(t, pid).map(c => c.id));
+  }
+  const scopeLabel = () => curTopic() === 'all' ? 'All topics' : topic(curTopic()).name;
+  function reviewScope(startId) {
+    const ids = orderedIds(curTopic(), null);
+    if (!ids.length) { UI.view = { type: 'home' }; renderAll(); return; }
+    startReview(ids, scopeLabel());
+    if (startId && ids.includes(startId)) { RV.i = ids.indexOf(startId); renderView(); }
+  }
+  function reviewFrom(id) {
+    if (UI.view.type === 'review' && RV && RV.i < RV.ids.length && RV.ids.includes(id)) { RV.i = RV.ids.indexOf(id); RV.flipped = false; closeSide(); renderSide(); return renderView(); }
+    const c = card(id);
+    if (curTopic() !== 'all' && c.topic !== curTopic()) { S.ui.topic = c.topic; save(); renderTopics(); }
+    reviewScope(id);
+  }
+  function paintReviewMode() {
+    const on = !!S.ui.reviewMode;
+    root.classList.toggle('e-rm', on);
+    $$('.e-rmode').forEach(b => { b.setAttribute('aria-checked', on); b.classList.toggle('on', on); });
+  }
+  function setReviewMode(on) {
+    S.ui.reviewMode = !!on; UI.select = false; UI.selected.clear(); save(); paintReviewMode();
+    if (on) {
+      const cur = UI.view.type === 'card' ? UI.view.id : null;
+      if (UI.view.type !== 'review') reviewScope(cur); else renderSide();
+      status('Review mode on: tap a topic, folder or card to study it');
+    } else {
+      const cur = UI.view.type === 'review' && RV && RV.ids[Math.min(RV.i, RV.ids.length - 1)];
+      if (cur && card(cur)) openCard(cur, false, true); else { UI.view = { type: 'home' }; renderAll(); }
+      status('Review mode off: editing is back');
+    }
+  }
   function startReview(ids, label) {
     ids = ids.filter(card); if (!ids.length) return;
     RV = { ids, i: 0, flipped: false, label, marks: {} };
@@ -417,7 +688,7 @@
     if (RV.i >= RV.ids.length) {
       const again = RV.ids.filter(id => RV.marks[id] === 'again');
       v.innerHTML = `<div class="e-panel"><h2>Review done: ${esc(RV.label)}</h2><p>${RV.ids.length - again.length} got it · ${again.length} to go over again</p>
-        <div class="e-row left">${again.length ? '<button class="primary" data-r="again">Review the ones to go over</button>' : ''}<button data-r="restart">Start over</button><button data-r="home">Done</button></div></div>`;
+        <div class="e-row left">${again.length ? '<button class="primary" data-r="again">Review the ones to go over</button>' : ''}<button data-r="restart">Start over</button>${S.ui.reviewMode ? '' : '<button data-r="home">Done</button>'}</div></div>`;
       v.onclick = e => { const r = e.target.closest('[data-r]')?.dataset.r; if (r === 'again') startReview(again, RV.label + ' (again)'); else if (r === 'restart') startReview(RV.ids, RV.label); else if (r === 'home') { UI.view = { type: 'home' }; renderAll(); } };
       return;
     }
@@ -673,7 +944,7 @@
     else renderHome(v);
     if (t !== 'card') v.scrollTop = 0;
   }
-  function renderAll() { renderTopics(); renderSide(); renderView(); renderFootNote(); }
+  function renderAll() { paintReviewMode(); renderTopics(); renderSide(); renderView(); renderFootNote(); }
 
   /* ---------- start ---------- */
   let loadedFor = undefined;
@@ -689,6 +960,7 @@
     } catch (e) { S = EngStoreUtil.emptyState(); status(e.message, true); }
     UI.view = S.ui.lastCardId && card(S.ui.lastCardId) ? { type: 'card', id: S.ui.lastCardId } : { type: 'home' };
     renderAll();
+    if (S.ui.reviewMode) reviewScope(S.ui.lastCardId);
   }
   renderAll();
   if (ST.kind === 'server') {

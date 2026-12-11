@@ -22,6 +22,7 @@ A flashcard and practice-quiz app for nursing class notes. Plain HTML, CSS and J
 
 ## Extras (each can be switched off in features.js)
 
+- **Review mode**: a switch at the top of the sidebar (top bar on phones). While it's on, tapping a class, folder or card studies it as flip cards, and the editing buttons are hidden. It's remembered on that device only and doesn't change your saved cards.
 - **Symbol bar**: next to the card title. Tap a symbol and it is typed where your cursor is, in the title or whichever section you're editing. Buttons are hand-drawn; the typed symbol is normal text. Edit the `symbols` list in features.js to add or reorder symbols.
 - **Pictures in sections**: paste a screenshot into a section (Ctrl+V / ⌘V), drag a picture onto it, or use the picture button in its heading. Pasting with no section selected makes a new "Picture" section. Pictures are shrunk to 1600px and compressed (usually 50-250 KB). Signed in, they are stored in the private Supabase Storage bucket `card-images`, one folder per person; run `supabase-images-setup.sql` once in the Supabase SQL Editor to switch this on. Without Supabase, they're kept inside the card in this browser. Export saves the picture links, not the pictures.
 - **Duplicate card**: card ⋯ menu. Copies sections, layout, tags and pictures.
@@ -86,12 +87,19 @@ The switch at the top of the page flips between **Nursing** (the app above, unch
 
 **Variables**: each card lists the symbols in its equations with a suggested meaning and unit for the card's topic (grey until you change them). Symbols with no suggestion are left blank for you to fill in, and ✕ hides anything that isn't a variable.
 
+**Folders**: inside each topic you can make folders and subfolders (+ Folder, or ⋯ on a topic or folder). Drag a card onto a folder with the mouse, or use ⋯ > Move to… (also on phones), or the Folder menu at the top of a card. Folders can be reviewed, quizzed, renamed, moved and deleted, like on the Nursing side.
+
+**Review mode**: the switch at the top of the Engineering sidebar (top bar on phones) turns the whole side into flip cards. Tapping a topic, folder or card studies it, and editing buttons are hidden until you switch it off. It stays on after a reload.
+
+**Two devices**: before each save, the app checks whether another device saved in the meantime and combines the two (the newer edit of each card or folder wins, deletions are remembered in `deleted[]`).
+
 **Saving to your account**: run `engineering-setup.sql` once in the Supabase SQL Editor. It only creates the new `engineering_state` table with the same privacy rules as `study_state`, and does not touch Nursing data. Until then, Engineering cards are saved on the device they were made on and are sent to your account automatically once the table exists.
 
 Engineering data:
 ```
-{ version, cards[], quizzes[], ui{} }
-card    = { id, topic, title, tags[], blocks[], vars[], varIgnore[], created, updated }
+{ version, cards[], folders[], quizzes[], deleted[], ui{} }
+folder  = { id, topic, parentId|null, name, created, updated }
+card    = { id, topic, folderId|null, title, tags[], blocks[], vars[], varIgnore[], created, updated }
 block   = { id, kind:'eq', heading, latex } | { id, kind:'text', heading, body }
 var     = { sym (LaTeX), meaning, unit, auto (still the suggestion?) }
 question= { id, type:'mc'|'sata'|'num', stem, options[], answer[indexes] | answer(number), unit, tolerance(%), rationale, src:{cardId, blockId} }

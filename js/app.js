@@ -9,6 +9,7 @@ const SECTION_TYPES = ['Symptoms', 'Assessment findings', 'Risk factors', 'Patho
 
 // Optional extras, switched on and off in features.js. Each one is marked "feature:" below.
 const FEAT = Object.assign({}, window.STUDY_FEATURES || {});
+var RM = { on: false };   // feature: review mode (set up near the end of this file)
 FEAT.images = !!(FEAT.images && window.CardImages);
 FEAT.fromNotes = !!(FEAT.fromNotes && window.NotesGen);
 FEAT.symbolBar = !!(FEAT.symbolBar && Array.isArray(FEAT.symbols) && FEAT.symbols.length);
@@ -261,6 +262,7 @@ function sideClick(e) {
   if (act === 'qz-res') return quizSetup(filteredCards().map(c => c.id), 'Filtered cards');
   if (act === 'rv-sel') return startReview([...UI.selected], 'Selected cards');
   if (act === 'qz-sel') return quizSetup([...UI.selected], 'Selected cards');
+  if (RM.on) { const node = t.closest('[data-toggle]'); if (node && !t.closest('.tw, .more')) return RM.reviewNode(node.dataset.toggle); }
   const open = t.closest('[data-open],[data-card]');
   if (open) {
     const id = open.dataset.open || open.dataset.card;
@@ -301,6 +303,7 @@ function openNodeMenu(btn) {
 /* ---------- card editor ---------- */
 function openCard(id, face = 'front', focusTitle = false) {
   const c = card(id); if (!c) return;
+  if (RM.on && !focusTitle && !RM.forcing) return RM.from(id);   // review mode: study it instead of editing
   UI.view = { type: 'card', id }; UI.face = face; S.ui.lastCardId = id; save();
   closeSideMobile(); renderSide(); renderView();
   if (focusTitle) { $('#title')?.focus(); setTimeout(() => $('#title')?.focus(), 0); }
@@ -1206,6 +1209,48 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && PD) endDra
 $('#side').addEventListener('click', e => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
 $('#tree').addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-card]')) e.preventDefault(); });
 
+/* ---------- feature: review mode, one switch for the whole page ---------- */
+// While it's on, tapping a class, folder or card studies it as flip cards, and the editing buttons are hidden.
+// Remembered on this device only (it isn't part of your saved cards).
+if (FEAT.reviewMode) {
+  const KEY = 'nursing-study:reviewMode';
+  const ordered = (classId, pid) => subfolders(classId, pid).flatMap(f => ordered(classId, f.id)).concat(cardsIn(classId, pid).map(c => c.id));
+  const sw = '<button class="rmode" data-rm role="switch" aria-checked="false" title="Review mode: tap a class, folder or card to study it as flip cards. Editing is hidden until you turn it off."><span class="sw" aria-hidden="true"></span>Review mode</button>';
+  $('#side .side-top').insertAdjacentHTML('afterend', sw);
+  $('#main .topbar').insertAdjacentHTML('beforeend', sw);
+  const paint = () => { document.body.classList.toggle('review-mode', RM.on); $$('[data-rm]').forEach(b => { b.setAttribute('aria-checked', RM.on); b.classList.toggle('on', RM.on); }); };
+  RM.from = id => {
+    if (UI.view.type === 'review' && RV && RV.i < RV.ids.length && RV.ids.includes(id)) { RV.i = RV.ids.indexOf(id); RV.flipped = false; closeSideMobile(); renderSide(); return renderView(); }
+    const c = card(id); if (!c) return;
+    const ids = ordered(c.classId, null);
+    startReview(ids, cls(c.classId)?.name || 'Review');
+    RV.i = Math.max(0, RV.ids.indexOf(id)); renderView();
+  };
+  RM.reviewNode = key => {
+    const c = cls(key), f = !c && fol(key);
+    if (c) return startReview(ordered(c.id, null), c.name);
+    if (f) { S.ui.expanded[f.id] = true; return startReview(ordered(f.classId, f.id), f.name); }
+  };
+  RM.start = startId => {
+    if (startId && card(startId)) return RM.from(startId);
+    const ids = S.classes.flatMap(c => ordered(c.id, null));
+    if (ids.length) startReview(ids, 'All classes');
+  };
+  RM.set = on => {
+    RM.on = !!on; try { localStorage.setItem(KEY, RM.on ? '1' : '0'); } catch (e) {}
+    UI.selectMode = false; UI.selected.clear(); paint();
+    if (RM.on) { const cur = UI.view.type === 'card' ? UI.view.id : null; if (UI.view.type !== 'review') RM.start(cur); else renderSide(); setStatus('Review mode on: tap a class, folder or card to study it'); }
+    else {
+      const cur = UI.view.type === 'review' && RV && RV.ids[Math.min(RV.i, RV.ids.length - 1)];
+      if (cur && card(cur)) { RM.forcing = true; openCard(cur, RV.flipped ? 'back' : 'front'); RM.forcing = false; } else { UI.view = { type: 'welcome' }; renderAll(); }
+      setStatus('Review mode off: editing is back');
+    }
+  };
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-rm]')) RM.set(!RM.on); });
+  try { RM.on = localStorage.getItem(KEY) === '1'; } catch (e) {}
+  paint();
+}
+
 /* ---------- menus that collect the extras ---------- */
 const QUICK_KEY = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'Option+N' : 'Alt+N';
 function addMoreItems(classId, folderId) {
@@ -1345,6 +1390,7 @@ async function boot() {
     ? 'Your cards are private to your account and saved online, with a copy on this device for offline use.'
     : 'Your work is saved on this browser and device only. Export regularly to back it up.';
   renderAccount(); renderAll();
+  if (RM.on) RM.start(S.ui.lastCardId);
 }
 if (StoreUtil.misconfigured) setStatus('config.js is missing the Supabase URL, key or library. Running in this-browser-only mode.', true);
 if (Store.kind === 'server') {
