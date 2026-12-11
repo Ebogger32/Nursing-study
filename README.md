@@ -86,12 +86,17 @@ The switch at the top of the page flips between **Nursing** (the app above, unch
 
 **Variables**: each card lists the symbols in its equations with a suggested meaning and unit for the card's topic (grey until you change them). Symbols with no suggestion are left blank for you to fill in, and ✕ hides anything that isn't a variable.
 
+**Folders**: inside each topic you can make folders and subfolders (+ Folder, or ⋯ on a topic or folder). Drag a card onto a folder with the mouse, or use ⋯ > Move to… (also on phones), or the Folder menu at the top of a card. Folders can be reviewed, quizzed, renamed, moved and deleted, like on the Nursing side.
+
+**Two devices**: before each save, the app checks whether another device saved in the meantime and combines the two (the newer edit of each card or folder wins, deletions are remembered in `deleted[]`).
+
 **Saving to your account**: run `engineering-setup.sql` once in the Supabase SQL Editor. It only creates the new `engineering_state` table with the same privacy rules as `study_state`, and does not touch Nursing data. Until then, Engineering cards are saved on the device they were made on and are sent to your account automatically once the table exists.
 
 Engineering data:
 ```
-{ version, cards[], quizzes[], ui{} }
-card    = { id, topic, title, tags[], blocks[], vars[], varIgnore[], created, updated }
+{ version, cards[], folders[], quizzes[], deleted[], ui{} }
+folder  = { id, topic, parentId|null, name, created, updated }
+card    = { id, topic, folderId|null, title, tags[], blocks[], vars[], varIgnore[], created, updated }
 block   = { id, kind:'eq', heading, latex } | { id, kind:'text', heading, body }
 var     = { sym (LaTeX), meaning, unit, auto (still the suggestion?) }
 question= { id, type:'mc'|'sata'|'num', stem, options[], answer[indexes] | answer(number), unit, tolerance(%), rationale, src:{cardId, blockId} }
