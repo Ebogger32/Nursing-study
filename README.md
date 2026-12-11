@@ -16,6 +16,9 @@ A flashcard and practice-quiz app for nursing class notes. Plain HTML, CSS and J
 - `js/notesgen.js`: cards from pasted notes (prompt and reply checking)
 - `js/symbols.js`: the hand-drawn pictures on the symbol bar buttons
 - `supabase-images-setup.sql`: one-time setup for picture storage
+- `js/mode.js`, `css/mode.css`: the Nursing | Engineering switch at the top
+- `engineering/`: everything for the Engineering (FE exam) side, kept separate from Nursing
+- `engineering-setup.sql`: one-time setup so Engineering cards save to your account
 
 ## Extras (each can be switched off in features.js)
 
@@ -65,3 +68,31 @@ Export gives this document as JSON. Import replaces the current document with it
    - `PUT /api/state` saves it.
    Then set `STUDY_CONFIG.storage = 'server'` in `index.html`. Nothing else in the app changes.
 4. **Bring your work over.** Export in the prototype, sign in to the published site, Import.
+
+## Engineering (FE exam, Other Disciplines)
+
+The switch at the top of the page flips between **Nursing** (the app above, unchanged) and **Engineering**. The Engineering code is only downloaded the first time you switch to it, and it has its own cards, topics, quizzes, export/import and saved data. Nothing is shared with Nursing except the sign-in. Changes to the Engineering side should only touch these files:
+
+- `engineering/topics.js`: the 14 FE topics, the symbol bar (common row and one set per topic), the suggested meanings and units for the Variables list, and the exam outline per topic. Plain data, safe to edit.
+- `engineering/mathedit.js`: the equation box (MathLive), drawing equations on cards and in quizzes, and finding the variables in an equation.
+- `engineering/app.js`: the screens (topic buttons, card list, card editor, review, quizzes).
+- `engineering/quiz.js`: the free copy-and-paste quiz prompt for your Claude chat, and checking the reply. Types: multiple choice, select all, numeric answer (with a tolerance).
+- `engineering/store.js`: saving. This browser: `engineering-study:v1`. Signed in: the Supabase table `engineering_state`.
+- `engineering/sample.js`: sample cards and a sample quiz, clearly labelled.
+- `engineering/eng.css`: styles, all scoped to `#eng`.
+- `engineering/vendor/mathlive/`: MathLive 0.111.4 (MIT licence), the equation editor.
+
+**Equation boxes** are one continuous multi-line area. Enter starts the next step on a new line with the = signs lined up (Enter inside a fraction or power finishes the line). Backspace at the start of a line joins it to the line above. Shortcuts: `/` fraction, `^` power, `_` subscript, `sqrt` root, Greek names such as `theta`. Equations are stored as LaTeX (`\begin{align} F & =ma \\ & =98.1 \end{align}`) and drawn the same way on cards, in review and in quizzes. In Notes boxes, put maths between `$` signs.
+
+**Variables**: each card lists the symbols in its equations with a suggested meaning and unit for the card's topic (grey until you change them). Symbols with no suggestion are left blank for you to fill in, and ✕ hides anything that isn't a variable.
+
+**Saving to your account**: run `engineering-setup.sql` once in the Supabase SQL Editor. It only creates the new `engineering_state` table with the same privacy rules as `study_state`, and does not touch Nursing data. Until then, Engineering cards are saved on the device they were made on and are sent to your account automatically once the table exists.
+
+Engineering data:
+```
+{ version, cards[], quizzes[], ui{} }
+card    = { id, topic, title, tags[], blocks[], vars[], varIgnore[], created, updated }
+block   = { id, kind:'eq', heading, latex } | { id, kind:'text', heading, body }
+var     = { sym (LaTeX), meaning, unit, auto (still the suggestion?) }
+question= { id, type:'mc'|'sata'|'num', stem, options[], answer[indexes] | answer(number), unit, tolerance(%), rationale, src:{cardId, blockId} }
+```
