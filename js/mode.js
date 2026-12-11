@@ -4,7 +4,7 @@
    (engineering/*), so Nursing loads exactly as before. */
 (function () {
   const KEY = 'study-mode';
-  const ENG_CSS = ['engineering/vendor/mathlive/mathlive-static.css', 'engineering/eng.css?v=3'];
+  const ENG_CSS = ['engineering/vendor/mathlive/mathlive-static.css', 'engineering/eng.css?v=4'];
   const ENG_JS = ['engineering/vendor/mathlive/mathlive.min.js', 'engineering/topics.js?v=1', 'engineering/mathedit.js?v=2', 'engineering/store.js?v=3',
     'engineering/quiz.js?v=1', 'engineering/sample.js?v=1', 'engineering/app.js?v=4'];
   const bar = document.getElementById('modebar'), eng = document.getElementById('eng');

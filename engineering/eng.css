@@ -35,7 +35,10 @@
 .e-tw{width:14px;flex:none;text-align:center;color:var(--muted);font-size:10px}
 .e-fold .e-node-t{font-weight:500}
 .e-topnode .e-node-t{font-weight:650}
-.e-head-btns{display:flex;gap:6px}
+.e-head-btns{display:flex;gap:6px;flex:none}
+.e-head-btns .mini{white-space:nowrap}
+.e-side-head{gap:8px}
+.e-list-title{flex:1;min-width:0;line-height:1.3;overflow-wrap:break-word}
 .e-list .drop-on{background:var(--eacc-soft);outline:2px dashed var(--eacc);outline-offset:-2px}
 .e-list .dragging{opacity:.45}
 #eng.e-dragging,#eng.e-dragging *{cursor:grabbing!important;user-select:none!important}
