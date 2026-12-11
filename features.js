@@ -10,6 +10,7 @@ window.STUDY_FEATURES = {
   quickAdd: true,     // Alt+N (Option+N on Mac) makes a new card in the current folder
   fromNotes: true,
   subsections: true,  // dropdowns inside a section, e.g. Drugs inside Pathophysiology
+  reviewMode: true,  // a Review mode switch at the top of the sidebar: tap a class, folder or card to study it
   dragCards: true,    // drag cards onto a folder or class in the sidebar to move them    // turn pasted lecture notes into cards with your Claude chat (free)
 
   /* The symbol bar, in order. "text" is what gets typed into your notes.

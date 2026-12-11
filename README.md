@@ -22,6 +22,7 @@ A flashcard and practice-quiz app for nursing class notes. Plain HTML, CSS and J
 
 ## Extras (each can be switched off in features.js)
 
+- **Review mode**: a switch at the top of the sidebar (top bar on phones). While it's on, tapping a class, folder or card studies it as flip cards, and the editing buttons are hidden. It's remembered on that device only and doesn't change your saved cards.
 - **Symbol bar**: next to the card title. Tap a symbol and it is typed where your cursor is, in the title or whichever section you're editing. Buttons are hand-drawn; the typed symbol is normal text. Edit the `symbols` list in features.js to add or reorder symbols.
 - **Pictures in sections**: paste a screenshot into a section (Ctrl+V / ⌘V), drag a picture onto it, or use the picture button in its heading. Pasting with no section selected makes a new "Picture" section. Pictures are shrunk to 1600px and compressed (usually 50-250 KB). Signed in, they are stored in the private Supabase Storage bucket `card-images`, one folder per person; run `supabase-images-setup.sql` once in the Supabase SQL Editor to switch this on. Without Supabase, they're kept inside the card in this browser. Export saves the picture links, not the pictures.
 - **Duplicate card**: card ⋯ menu. Copies sections, layout, tags and pictures.
