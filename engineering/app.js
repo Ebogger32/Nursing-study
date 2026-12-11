@@ -197,7 +197,7 @@
   }
   function deleteCard(c) {
     confirmBox('Delete card?', `“${esc(untitled(c))}” will be deleted. Saved quizzes keep their questions.`, 'Delete', () => {
-      S.cards = S.cards.filter(x => x !== c); UI.selected.delete(c.id);
+      S.cards = S.cards.filter(x => x !== c); S.deleted.push({ id: c.id, at: Date.now() }); UI.selected.delete(c.id);
       if (UI.view.id === c.id) UI.view = { type: 'home' };
       save(); renderAll();
     });
@@ -544,7 +544,7 @@
       if (a === 'take') takeQuiz(q);
       else if (a === 'missed') reviewMissed(q, last.missed);
       else if (a === 'ren') ask('Rename quiz', q.name, n => { q.name = n; save(); renderAll(); });
-      else if (a === 'del') confirmBox('Delete quiz?', `“${esc(q.name)}” and its scores will be deleted. Your cards stay.`, 'Delete', () => { S.quizzes = S.quizzes.filter(x => x !== q); UI.view = { type: 'home' }; save(); renderAll(); });
+      else if (a === 'del') confirmBox('Delete quiz?', `“${esc(q.name)}” and its scores will be deleted. Your cards stay.`, 'Delete', () => { S.quizzes = S.quizzes.filter(x => x !== q); S.deleted.push({ id: q.id, at: Date.now() }); UI.view = { type: 'home' }; save(); renderAll(); });
     };
   }
   function takeQuiz(q) { QZ = { quizId: q.id, order: q.questions.map((_, i) => i), i: 0, picks: {}, done: {}, mode: 'take' }; UI.view = { type: 'quiz', quizId: q.id }; renderView(); }
@@ -693,6 +693,11 @@
   renderAll();
   if (ST.kind === 'server') {
     ST.onSynced = () => status('Synced to your account');
+    ST.onMerged = st => {   // another device saved changes in the meantime: show both sides' work
+      S = st; if (UI.view.type === 'card' && !card(UI.view.id)) UI.view = { type: 'home' };
+      if (!/quiz/.test(UI.view.type)) renderAll(); else { renderSide(); renderTopics(); }
+      setTimeout(() => status('Combined with changes from your other device'), 0);
+    };
     addEventListener('online', async () => { try { await ST.retry(); status('Synced to your account'); } catch (e) {} });
     window.Store.client.auth.onAuthStateChange((ev, session) => setTimeout(() => {
       if (ev === 'SIGNED_OUT') { ST.forget(); S = EngStoreUtil.emptyState(); loadedFor = undefined; UI.view = { type: 'home' }; renderAll(); }

@@ -139,9 +139,11 @@
     mf.setAttribute('math-virtual-keyboard-policy', 'auto');
     mf.value = normalize(value);
     mf.addEventListener('beforeinput', e => {
-      if (e.inputType === 'insertLineBreak') { e.preventDefault(); setTimeout(() => newStep(mf), 0); }
+      if (e.inputType === 'insertLineBreak') { e.preventDefault(); newStep(mf); }
     });
     mf.addEventListener('keydown', e => {
+      // Enter handled right here (not later) so fast typing after it lands on the new line
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && mf.mode === 'math') { e.preventDefault(); e.stopPropagation(); newStep(mf); return; }
       if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && mf.mode === 'math' && joinUp(mf)) { e.preventDefault(); e.stopPropagation(); }
     }, { capture: true });
     mf.addEventListener('input', () => onChange && onChange(mf.value));

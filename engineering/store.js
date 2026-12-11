@@ -7,7 +7,7 @@
 (function () {
   const KEY = 'engineering-study:v1', TABLE = 'engineering_state';
 
-  function emptyState() { return { version: 1, cards: [], quizzes: [], ui: { topic: 'all', lastCardId: null } }; }
+  function emptyState() { return { version: 1, cards: [], quizzes: [], deleted: [], ui: { topic: 'all', lastCardId: null } }; }
   function migrate(d) {
     const s = Object.assign(emptyState(), d || {});
     s.ui = Object.assign({ topic: 'all', lastCardId: null }, s.ui || {});
@@ -20,8 +20,33 @@
       c.varIgnore = Array.isArray(c.varIgnore) ? c.varIgnore : [];
     }
     for (const q of s.quizzes) q.attempts = Array.isArray(q.attempts) ? q.attempts : [];
+    if (!Array.isArray(s.deleted)) s.deleted = [];
     s.version = 1;
     return s;
+  }
+
+  /* Two devices edited since they last agreed: keep both sides' work.
+     Cards: the newer edit of each card wins; cards and quizzes added on either side are kept;
+     deletions (remembered in .deleted) are applied on both sides; quiz scores are combined. */
+  function merge(a, b) {
+    a = migrate(JSON.parse(JSON.stringify(a))); b = migrate(JSON.parse(JSON.stringify(b)));
+    const gone = {};
+    for (const g of a.deleted.concat(b.deleted)) if (g && g.id) gone[g.id] = Math.max(gone[g.id] || 0, g.at || 0);
+    const alive = x => !(x.id in gone) || gone[x.id] < (x.updated || 0);
+    const cards = new Map(a.cards.map(c => [c.id, c]));
+    for (const c of b.cards) { const m = cards.get(c.id); if (!m || (c.updated || 0) > (m.updated || 0)) cards.set(c.id, c); }
+    const quizzes = new Map(a.quizzes.map(q => [q.id, q]));
+    for (const q of b.quizzes) {
+      const m = quizzes.get(q.id);
+      if (!m) { quizzes.set(q.id, q); continue; }
+      const seen = new Set(m.attempts.map(t => t.at));
+      for (const t of q.attempts) if (!seen.has(t.at)) m.attempts.push(t);
+      m.attempts.sort((x, y) => x.at - y.at);
+    }
+    a.cards = [...cards.values()].filter(alive);
+    a.quizzes = [...quizzes.values()].filter(q => !(q.id in gone));
+    a.deleted = Object.keys(gone).map(id => ({ id, at: gone[id] }));
+    return a;
   }
 
   const canStore = (function () { try { localStorage.setItem(KEY + ':t', '1'); localStorage.removeItem(KEY + ':t'); return true; } catch (e) { return false; } })();
@@ -49,6 +74,16 @@
       get user() { return N.user; },
       async push() {
         if (!latest || !uid) return;
+        // Did another device save since this one last synced? Combine first so nothing is overwritten.
+        const cur = await sb.from(TABLE).select('data, updated_at').eq('user_id', uid).maybeSingle();
+        if (cur.error) { if (missingTable(cur.error)) S.tableMissing = true; throw cur.error; }
+        if (cur.data && cur.data.data && (!lastSync || cur.data.updated_at > lastSync)) {
+          const mine = JSON.stringify(latest), theirs = JSON.stringify(cur.data.data);
+          if (mine !== theirs) {
+            const merged = merge(latest, cur.data.data);
+            if (JSON.stringify(merged) !== mine) { latest = merged; put(ck(), latest); S.onMerged && S.onMerged(latest); }
+          }
+        }
         const { data, error } = await sb.from(TABLE).upsert({ user_id: uid, data: latest, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }).select('updated_at').single();
         if (error) { if (missingTable(error)) S.tableMissing = true; throw error; }
         S.tableMissing = false; lastSync = data.updated_at; dirty = false; put(mk(), { lastSync, dirty: false });
@@ -61,7 +96,7 @@
           const { data, error } = await sb.from(TABLE).select('data, updated_at').eq('user_id', uid).maybeSingle();
           if (error) throw error;
           S.tableMissing = false;
-          if (dirty && cached) { latest = cached; try { await S.push(); } catch (e) {} return { state: migrate(cached), offline: dirty }; }
+          if (dirty && cached) { latest = migrate(cached); try { await S.push(); } catch (e) {} return { state: migrate(latest), offline: dirty }; }
           if (data) { lastSync = data.updated_at; put(ck(), data.data); put(mk(), { lastSync, dirty: false }); return { state: migrate(data.data), offline: false }; }
           return { state: migrate(cached), offline: false };
         } catch (e) {
@@ -96,5 +131,5 @@
   }
 
   window.EngStore = server ? makeServer() : Local;
-  window.EngStoreUtil = { emptyState, migrate };
+  window.EngStoreUtil = { emptyState, migrate, merge };
 })();
