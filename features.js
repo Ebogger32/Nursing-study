@@ -24,6 +24,7 @@ window.STUDY_FEATURES = {
     { text: '↔', name: 'no change / both ways', draw: 'both' },
     { text: 'Δ', name: 'change', draw: 'delta' },
     { text: '≈', name: 'about', draw: 'approx' },
+    { text: '=', name: 'equals', draw: 'eq' },
     { text: '≠', name: 'not equal', draw: 'ne' },
     { text: '≥', name: 'greater than or equal', draw: 'ge' },
     { text: '≤', name: 'less than or equal', draw: 'le' },
