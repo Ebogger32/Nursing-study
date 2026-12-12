@@ -5,7 +5,7 @@
   window.ENG_SAMPLE = {
     cards: [
       { key: 'newton', topic: 'dynamics', title: 'Newton’s second law (sample)', blocks: [
-        { kind: 'eq', heading: 'Equation', latex: A([['\\sum F', '=ma']]) },
+        { kind: 'eq', heading: '', latex: A([['\\sum F', '=ma']]) },
         { kind: 'eq', heading: 'Worked example: weight of a 10 kg mass', latex: A([['W', '=mg'], ['', '=\\left(10\\right)\\left(9.81\\right)'], ['', '=98.1\\,\\mathrm{N}']]) },
         { kind: 'text', heading: 'Notes', body: '- Sum ALL forces on the free-body diagram first\n- In USCS: $F = \\frac{ma}{g_c}$ with $g_c = 32.2$' }] },
       { key: 'bernoulli', topic: 'fluids', title: 'Bernoulli equation (sample)', blocks: [
@@ -13,10 +13,10 @@
         { kind: 'eq', heading: 'Continuity', latex: A([['Q', '=A_1V_1'], ['', '=A_2V_2']]) },
         { kind: 'text', heading: 'Notes', body: 'Steady, incompressible, frictionless flow along a streamline. Add $h_f$ on the right side for friction losses.' }] },
       { key: 'axial', topic: 'strength', title: 'Axial stress and deformation (sample)', blocks: [
-        { kind: 'eq', heading: 'Equations', latex: A([['\\sigma', '=\\frac{P}{A}'], ['\\delta', '=\\frac{PL}{AE}']]) },
+        { kind: 'eq', heading: '', latex: A([['\\sigma', '=\\frac{P}{A}'], ['\\delta', '=\\frac{PL}{AE}']]) },
         { kind: 'text', heading: 'Notes', body: '- Tension positive, compression negative\n- Keep units consistent: N, m, Pa' }] },
       { key: 'pw', topic: 'econ', title: 'Present worth of a single future amount (sample)', blocks: [
-        { kind: 'eq', heading: 'Equation', latex: A([['P', '=F\\left(1+i\\right)^{-n}'], ['', '=F\\left(P/F,\\,i\\%,\\,n\\right)']]) },
+        { kind: 'eq', heading: '', latex: A([['P', '=F\\left(1+i\\right)^{-n}'], ['', '=F\\left(P/F,\\,i\\%,\\,n\\right)']]) },
         { kind: 'text', heading: 'Notes', body: 'Use the factor tables in the FE Reference Handbook, or the formula.' }] }
     ],
     questions: [

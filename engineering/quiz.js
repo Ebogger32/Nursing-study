@@ -26,7 +26,7 @@
       const cref = 'C' + (i + 1), blocks = [];
       map[cref] = { cardId: c.id, blockId: null };
       c.blocks.forEach((b, j) => {
-        const txt = b.kind === 'eq' ? M().lines(b.latex).join('\n') : (b.body || '').trim();
+        const txt = b.kind === 'eq' ? (M().partLines ? M().partLines(b) : M().lines(b.latex)).join('\n') : (b.body || '').trim();
         if (!txt) return;
         const r = cref + '.B' + (j + 1);
         map[r] = { cardId: c.id, blockId: b.id };
@@ -43,7 +43,7 @@
     const { list } = refs(cards);
     const types = o.types.length ? o.types : ['mc'];
     const notes = list.map(c => `### ${c.ref}: ${c.title} (${topicName(c.topic)})\n` +
-      c.blocks.map(b => `[${b.ref}] ${b.heading}${b.kind === 'eq' ? ' (LaTeX, one step per line)' : ''}\n${b.text}`).join('\n\n') +
+      c.blocks.map(b => `[${b.ref}] ${b.heading}${b.kind === 'eq' ? ' (LaTeX, one step per line; [labels] in brackets)' : ''}\n${b.text}`).join('\n\n') +
       (c.vars.length ? `\nVariables: ${c.vars.map(v => `${v.sym} = ${v.meaning.trim()}${v.unit && v.unit.trim() ? ' (' + v.unit.trim() + ')' : ''}`).join('; ')}` : '')).join('\n\n');
     const typeLines = types.map(t => `- ${TYPES[t]} ("${t}"), difficulty ${o.diff[t]}/5 (${LEVELS[o.diff[t]]}): ${DIFF[t][o.diff[t]]}.` +
       (t === 'mc' ? ' Exactly one correct option.' : t === 'sata' ? ' Two or more correct options.'
