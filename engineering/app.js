@@ -326,7 +326,7 @@
   $('.e-list').addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-card]')) e.preventDefault(); });
 
   /* ---------- cards ---------- */
-  function newBlock(kind, heading) { return kind === 'eq' ? { id: uid(), kind: 'eq', heading: heading || 'Equations', latex: '' } : { id: uid(), kind: 'text', heading: heading || 'Notes', body: '' }; }
+  function newBlock(kind, heading) { if (kind === 'draw') return { id: uid(), kind: 'draw', heading: heading || 'Worked example', h: 500, strokes: [] }; return kind === 'eq' ? { id: uid(), kind: 'eq', heading: heading || 'Equations', latex: '' } : { id: uid(), kind: 'text', heading: heading || 'Notes', body: '' }; }
   function newCard(topicId, folderId) {
     const t = topicId || (curTopic() !== 'all' ? curTopic() : null);
     if (!t) return pickTopic('New card: which topic?', id => newCard(id));
@@ -509,9 +509,10 @@
   }
   function blockHTML(b, i, n) {
     return `<div class="e-block" data-block="${b.id}">
-      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" aria-label="Box heading"><span class="e-kind">${b.kind === 'eq' ? 'Equations' : 'Notes'}</span>${b.kind === 'eq' ? '<button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
+      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" aria-label="Box heading"><span class="e-kind">${b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'}</span>${b.kind === 'eq' ? '<button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
         <button class="mini" data-bact="up" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="mini" data-bact="down" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="mini" data-bact="del" aria-label="Delete box">✕</button></div>
-      <div class="e-bb">${b.kind === 'eq' ? '' : `<textarea rows="3" data-bid="${b.id}" placeholder="Notes. Start a line with - for a bullet. Put maths between $ signs: $\\frac{P}{A}$">${esc(b.body)}</textarea><div class="e-npre"></div>`}</div>
+      <div class="e-bb">${b.kind === 'eq' || b.kind === 'draw' ? '' : `<textarea rows="3" data-bid="${b.id}" placeholder="Notes. Start a line with - for a bullet. Put maths between $ signs: $\\frac{P}{A}$">${esc(b.body)}</textarea><div class="e-npre"></div>`}</div>
+      ${b.kind === 'draw' ? '<p class="e-hint fine">Draw with an Apple Pencil, a finger or the mouse. With the Pencil your hand can rest on the screen. To scroll, drag outside the box. The box grows as you reach the bottom.</p>' : ''}
       ${b.kind === 'eq' ? '<p class="e-hint fine">Enter = next step on a new line (the = signs line up) · <b>/</b> fraction · <b>^</b> power · <b>_</b> subscript · <b>sqrt</b> root · type <b>theta</b>, <b>Delta</b>, <b>pi</b>… · Tab moves across the = · Backspace at the start of a line joins it to the one above</p>' : ''}
     </div>`;
   }
@@ -537,7 +538,7 @@
       <div class="e-lbl">Back</div>
       ${symbarHTML(c)}
       <div class="e-blocks">${c.blocks.map((b, i) => blockHTML(b, i, c.blocks.length)).join('')}</div>
-      <div class="e-addrow"><button data-cact="addEq">+ Equation box</button><button data-cact="addText">+ Notes box</button></div>
+      <div class="e-addrow"><button data-cact="addEq">+ Equation box</button><button data-cact="addText">+ Notes box</button><button data-cact="addDraw">+ Sketch box</button></div>
       <div class="e-vars"></div>
     </div>`;
     // equation editors
@@ -551,6 +552,13 @@
       mf.dataset.bid = b.id;
       mf.setAttribute('aria-label', (b.heading || 'Equations') + ', equation editor');
       $(`[data-block="${b.id}"] .e-bb`, v).appendChild(mf);
+    });
+    // sketch boxes
+    const sp = S.ui.sketch = Object.assign({ tool: 'pen', ink: 0, size: 1 }, S.ui.sketch || {});
+    Object.defineProperty(sp, 'save', { value: save, enumerable: false, configurable: true });
+    c.blocks.forEach(b => {
+      if (b.kind !== 'draw') return;
+      $(`[data-block="${b.id}"] .e-bb`, v).appendChild(window.EngSketch.makeEditor(b, sp, () => touch(c)));
     });
     // notes boxes
     $$('.e-bb textarea', v).forEach(ta => {
@@ -597,9 +605,9 @@
       const ca = e.target.closest('[data-cact]')?.dataset.cact;
       if (ca === 'review') return startReview([c.id], untitled(c));
       if (ca === 'more') return cardMenu(e.target.closest('[data-cact]'), c);
-      if (ca === 'addEq' || ca === 'addText') {
-        const b = newBlock(ca === 'addEq' ? 'eq' : 'text'); c.blocks.push(b); touch(c); renderCard(v);
-        setTimeout(() => { const el = $(`[data-block="${b.id}"] math-field, [data-block="${b.id}"] textarea`); el && el.focus(); el && el.scrollIntoView({ block: 'center' }); }, 30);
+      if (ca === 'addEq' || ca === 'addText' || ca === 'addDraw') {
+        const b = newBlock(ca === 'addEq' ? 'eq' : ca === 'addDraw' ? 'draw' : 'text'); c.blocks.push(b); touch(c); renderCard(v);
+        setTimeout(() => { const el = $(`[data-block="${b.id}"] math-field, [data-block="${b.id}"] textarea`); el && el.focus(); $(`[data-block="${b.id}"]`)?.scrollIntoView({ block: 'center' }); }, 30);
         return;
       }
       const ba = e.target.closest('[data-bact]');
@@ -607,7 +615,7 @@
         const id = ba.closest('[data-block]').dataset.block, i = c.blocks.findIndex(x => x.id === id), b = c.blocks[i];
         if (ba.dataset.bact === 'step') { const mf = $(`[data-block="${id}"] math-field`, v); if (mf) { if (document.activeElement !== mf) { mf.focus(); mf.position = mf.lastOffset; } M.newStep(mf); } return; }
         if (ba.dataset.bact === 'del') {
-          const empty = b.kind === 'eq' ? M.isBlank(b.latex) : !b.body.trim();
+          const empty = b.kind === 'eq' ? M.isBlank(b.latex) : b.kind === 'draw' ? window.EngSketch.isBlank(b) : !(b.body || '').trim();
           const go = () => { c.blocks.splice(i, 1); syncVars(c); touch(c); renderCard(v); };
           return empty ? go() : confirmBox('Delete this box?', `“${esc(b.heading || 'Untitled')}” and everything in it will be deleted.`, 'Delete', go);
         }
@@ -628,10 +636,10 @@
 
   /* ---------- read-only card (review, quiz sources) ---------- */
   function backHTML(c, hiBlock) {
-    const blocks = c.blocks.filter(b => b.kind === 'eq' ? !M.isBlank(b.latex) : (b.body || '').trim());
+    const blocks = c.blocks.filter(b => b.kind === 'eq' ? !M.isBlank(b.latex) : b.kind === 'draw' ? !window.EngSketch.isBlank(b) : (b.body || '').trim());
     const vars = (c.vars || []).filter(v => !v.gone && (v.meaning || v.unit));
     if (!blocks.length && !vars.length) return '<p class="fine">Nothing on the back of this card yet.</p>';
-    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}"><h4>${esc(b.heading || (b.kind === 'eq' ? 'Equations' : 'Notes'))}</h4>${b.kind === 'eq' ? M.renderBlock(b.latex) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
+    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}"><h4>${esc(b.heading || (b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'))}</h4>${b.kind === 'eq' ? M.renderBlock(b.latex) : b.kind === 'draw' ? window.EngSketch.render(b) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
       (vars.length ? `<section class="e-rblock"><h4>Variables</h4><ul class="e-rvars">${vars.map(v => `<li>${M.render(v.sym)} = ${esc(v.meaning || '?')}${v.unit ? ` <span class="muted">(${esc(v.unit)})</span>` : ''}</li>`).join('')}</ul></section>` : '');
   }
   function preview(c, blockId) {

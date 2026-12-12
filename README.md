@@ -80,12 +80,15 @@ The switch at the top of the page flips between **Nursing** (the app above, unch
 - `engineering/quiz.js`: the free copy-and-paste quiz prompt for your Claude chat, and checking the reply. Types: multiple choice, select all, numeric answer (with a tolerance).
 - `engineering/store.js`: saving. This browser: `engineering-study:v1`. Signed in: the Supabase table `engineering_state`.
 - `engineering/sample.js`: sample cards and a sample quiz, clearly labelled.
+- `engineering/sketch.js`: sketch boxes (drawing with an Apple Pencil, finger or mouse).
 - `engineering/eng.css`: styles, all scoped to `#eng`.
 - `engineering/vendor/mathlive/`: MathLive 0.111.4 (MIT licence), the equation editor.
 
 **Equation boxes** are one continuous multi-line area. Enter starts the next step on a new line with the = signs lined up (Enter inside a fraction or power finishes the line). Backspace at the start of a line joins it to the line above. Shortcuts: `/` fraction, `^` power, `_` subscript, `sqrt` root, Greek names such as `theta`. Equations are stored as LaTeX (`\begin{align} F & =ma \\ & =98.1 \end{align}`) and drawn the same way on cards, in review and in quizzes. In Notes boxes, put maths between `$` signs.
 
 **Variables**: each card lists the symbols in its equations with a suggested meaning and unit for the card's topic (grey until you change them). Symbols with no suggestion are left blank for you to fill in, and ✕ hides anything that isn't a variable.
+
+**Sketch boxes**: + Sketch box adds a drawing area on graph paper for working out examples with an Apple Pencil, a finger or a mouse. Pen in 3 colours and 3 line weights, a highlighter, an eraser (touch a line to remove it), undo/redo and more room. Drawings are saved as strokes in the card (`{ kind:'draw', h, strokes:[{t,c,w,p[]}] }`, on a page 1000 units wide) and appear in review and previews.
 
 **Folders**: inside each topic you can make folders and subfolders (+ Folder, or ⋯ on a topic or folder). Drag a card onto a folder with the mouse, or use ⋯ > Move to… (also on phones), or the Folder menu at the top of a card. Folders can be reviewed, quizzed, renamed, moved and deleted, like on the Nursing side.
 

@@ -228,3 +228,21 @@ math-field.e-mf::part(menu-toggle){display:none}
 .e-mtop .e-rmode{margin-left:auto;font-size:12.5px;min-height:30px}
 #eng.e-rm [data-act="new"],#eng.e-rm [data-act="newFolder"],#eng.e-rm [data-act="select"],#eng.e-rm .e-list .e-more,#eng.e-rm [data-h="new"],#eng.e-rm [data-h="samples"],#eng.e-rm [data-r="edit"]{display:none!important}
 #eng.e-rm .e-list .e-fold .e-node-t,#eng.e-rm .e-list .e-topnode .e-node-t{text-decoration:underline dotted var(--muted);text-underline-offset:3px}
+
+/* sketch boxes */
+.e-sk{display:flex;flex-direction:column;gap:8px}
+.e-sktools{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;position:sticky;top:0;z-index:3;background:var(--paper);padding:4px 0}
+.e-skgrp{display:flex;gap:4px;align-items:center}
+.e-sktools button{min-height:36px;min-width:38px;padding:4px 9px;font-size:13.5px;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.e-sktools button.on{border-color:var(--eacc);background:var(--eacc-soft);color:var(--eacc);font-weight:600}
+.e-sktools button:disabled{opacity:.4}
+.e-swatch i{display:block;width:18px;height:18px;border-radius:50%}
+.e-size i{display:block;border-radius:50%;background:currentColor}
+.e-hiicon{display:inline-block;width:14px;height:10px;background:#ffd60a;border-radius:2px;transform:skewX(-15deg)}
+.e-skpad{position:relative;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;background:#fffdf7;cursor:crosshair}
+.e-skpad[data-tool="erase"]{cursor:cell}
+.e-skpad canvas{position:absolute;left:0;top:0;display:block}
+.e-skimg{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
+/* the symbol bar only stays pinned while typing; scrolling down to a sketch box isn't covered by it */
+.e-card:not(:has(math-field:focus, textarea:focus, input:focus)) .e-symbar{position:relative;top:auto}
+.e-sktools{position:static}
