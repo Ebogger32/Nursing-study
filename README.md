@@ -88,6 +88,8 @@ The switch at the top of the page flips between **Nursing** (the app above, unch
 
 **Variables**: each card lists the symbols in its equations with a suggested meaning and unit for the card's topic (grey until you change them). Symbols with no suggestion are left blank for you to fill in, and ✕ hides anything that isn't a variable.
 
+**Equation labels**: + Label in an equation box puts a label line above the line you're on (the box splits there), only where you want one. ✕ removes a label and joins those lines back to the part above. Stored as `parts:[{label, latex}]` on the box; `latex` still holds all the lines.
+
 **Sketch boxes**: + Sketch box adds a drawing area on graph paper for working out examples with an Apple Pencil, a finger or a mouse. Pen in 3 colours and 3 line weights, a highlighter, an eraser (touch a line to remove it), undo/redo and more room. Drawings are saved as strokes in the card (`{ kind:'draw', h, strokes:[{t,c,w,p[]}] }`, on a page 1000 units wide) and appear in review and previews.
 
 **Folders**: inside each topic you can make folders and subfolders (+ Folder, or ⋯ on a topic or folder). Drag a card onto a folder with the mouse, or use ⋯ > Move to… (also on phones), or the Folder menu at the top of a card. Folders can be reviewed, quizzed, renamed, moved and deleted, like on the Nursing side.

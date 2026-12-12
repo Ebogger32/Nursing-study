@@ -131,7 +131,7 @@
   };
 
   /* ---------- sidebar ---------- */
-  const textOf = c => [c.title, ...(c.tags || []), ...c.blocks.map(b => b.kind === 'eq' ? M.lines(b.latex).join(' ') : b.body || ''), ...(c.vars || []).map(v => v.meaning)].join(' ').toLowerCase();
+  const textOf = c => [c.title, ...(c.tags || []), ...c.blocks.map(b => b.kind === 'eq' ? M.partLines(b).join(' ') : b.body || ''), ...(c.vars || []).map(v => v.meaning)].join(' ').toLowerCase();
   function listed() {
     const t = curTopic(), q = UI.search.trim().toLowerCase();
     return S.cards.filter(c => (t === 'all' || c.topic === t) && (!q || textOf(c).includes(q)))
@@ -464,7 +464,8 @@
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
-  root.addEventListener('pointerdown', e => { if (e.target.closest('.e-sym, [data-bact="step"]')) e.preventDefault(); });   // keep the cursor where it is
+  root.addEventListener('pointerdown', e => { if (e.target.closest('.e-sym, [data-bact="step"], [data-bact="label"]')) e.preventDefault(); });
+  root.addEventListener('mousedown', e => { if (e.target.closest('[data-bact="step"], [data-bact="label"]')) e.preventDefault(); });   // keep the cursor where it is
   root.addEventListener('click', e => {
     const b = e.target.closest('.e-sym'); if (!b) return;
     const list = b.dataset.set === 'common' ? D.COMMON : D.SETS[b.dataset.set];
@@ -509,7 +510,7 @@
   }
   function blockHTML(b, i, n) {
     return `<div class="e-block" data-block="${b.id}">
-      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" aria-label="Box heading"><span class="e-kind">${b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'}</span>${b.kind === 'eq' ? '<button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
+      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" aria-label="Box heading"><span class="e-kind">${b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'}</span>${b.kind === 'eq' ? '<button class="mini" data-bact="label" title="Put a label line above the line you are on">+ Label</button><button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
         <button class="mini" data-bact="up" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="mini" data-bact="down" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="mini" data-bact="del" aria-label="Delete box">✕</button></div>
       <div class="e-bb">${b.kind === 'eq' || b.kind === 'draw' ? '' : `<textarea rows="3" data-bid="${b.id}" placeholder="Notes. Start a line with - for a bullet. Put maths between $ signs: $\\frac{P}{A}$">${esc(b.body)}</textarea><div class="e-npre"></div>`}</div>
       ${b.kind === 'draw' ? '<p class="e-hint fine">Draw with an Apple Pencil, a finger or the mouse. With the Pencil your hand can rest on the screen. To scroll, drag outside the box. The box grows as you reach the bottom.</p>' : ''}
@@ -541,17 +542,63 @@
       <div class="e-addrow"><button data-cact="addEq">+ Equation box</button><button data-cact="addText">+ Notes box</button><button data-cact="addDraw">+ Sketch box</button></div>
       <div class="e-vars"></div>
     </div>`;
-    // equation editors
+    // equation editors: one per part, each part can have a label line above it
     c.blocks.forEach(b => {
       if (b.kind !== 'eq') return;
+      const parts = M.partsOf(b).map(p => ({ label: p.label == null ? null : String(p.label), latex: p.latex || '' }));
       let t = null;
-      const mf = M.makeEditor(b.latex, val => {
-        b.latex = val; clearTimeout(t);
-        t = setTimeout(() => { if (syncVars(c)) drawVars(c); touch(c); }, 350);
+      const sync = () => {
+        if (parts.some(p => p.label != null)) b.parts = parts; else delete b.parts;
+        b.latex = parts.length === 1 ? parts[0].latex : M.joinParts(parts);
+        clearTimeout(t); t = setTimeout(() => { if (syncVars(c)) drawVars(c); touch(c); }, 350);
+      };
+      const bb = $(`[data-block="${b.id}"] .e-bb`, v), fields = [];
+      parts.forEach((p, i) => {
+        if (p.label != null) {
+          const row = document.createElement('div'); row.className = 'e-eqlrow';
+          row.innerHTML = `<input type="text" class="e-eqlabel" data-role="lbl-${b.id}-${i}" placeholder="Label, e.g. Sum of moments about A" aria-label="Label for the equations below" value="${esc(p.label)}"><button class="mini" data-lx="${i}" title="Remove this label" aria-label="Remove label">✕</button>`;
+          $('input', row).oninput = e => { p.label = e.target.value; sync(); };
+          $('input', row).onkeydown = e => { if (e.key === 'Enter' || (e.key === 'ArrowDown')) { e.preventDefault(); fields[i].focus(); } };
+          $('button', row).onclick = () => {   // label gone: these lines join the part above
+            if (i > 0) { const prev = parts[i - 1]; prev.latex = M.joinParts([prev, p]); parts.splice(i, 1); } else p.label = null;
+            b.latex = M.joinParts(parts); fields.forEach(f => f._gone = true); sync(); touch(c); renderCard(v);
+          };
+          bb.appendChild(row);
+        }
+        const mf = M.makeEditor(p.latex, val => { if (mf._gone || !mf.isConnected) return; p.latex = val; sync(); });   // a box being redrawn mustn't write back
+        mf.dataset.bid = b.id + ':' + i; mf.dataset.part = i;
+        mf.setAttribute('aria-label', (p.label || b.heading || 'Equations') + ', equation editor');
+        mf.addEventListener('move-out', e => {   // arrow keys go on to the next or previous part
+          const d = e.detail && e.detail.direction;
+          const j = d === 'downward' || d === 'forward' ? i + 1 : d === 'upward' || d === 'backward' ? i - 1 : -1;
+          if (j < 0 || j >= fields.length) return;
+          e.preventDefault();
+          const lab = $(`[data-role="lbl-${b.id}-${Math.max(i, j)}"]`, bb);
+          if (j > i && lab) lab.focus(); else { fields[j].focus(); fields[j].position = j > i ? 0 : fields[j].lastOffset; }
+        });
+        mf.addEventListener('focusin', () => { bb._last = i; });
+        fields.push(mf); bb.appendChild(mf);
       });
-      mf.dataset.bid = b.id;
-      mf.setAttribute('aria-label', (b.heading || 'Equations') + ', equation editor');
-      $(`[data-block="${b.id}"] .e-bb`, v).appendChild(mf);
+      bb._label = () => {   // + Label: a label above the line you're on (or a new labelled part at the end)
+        let fi = fields.indexOf(document.activeElement);
+        if (fi < 0 && bb._last != null && fields[bb._last]) fi = bb._last;
+        let at;
+        if (fi < 0) { parts.push({ label: '', latex: '' }); at = parts.length - 1; }
+        else {
+          const r = M.cursorRow(fields[fi]), rows = M.parse(fields[fi].value), p = parts[fi];
+          p.latex = fields[fi].value;
+          if (r === 0 || rows.length < 2) { if (p.label == null) p.label = ''; at = fi; }
+          else {
+            const rest = rows.slice(r).map(x => x.slice());
+            // a line that only continued the one above ("= ...") starts fresh under its label
+            if (!rest[0][0].trim() && /^\s*=/.test(rest[0][1])) rest[0] = ['', rest[0][1].replace(/^\s*=/, '')];
+            const nl = rest.every(x => !x[0].trim() && !x[1].trim()) ? '' : M.normalize(M.build(rest));
+            parts.splice(fi + 1, 0, { label: '', latex: nl }); p.latex = M.build(rows.slice(0, r)); at = fi + 1;
+          }
+        }
+        fields.forEach(f => f._gone = true); sync(); touch(c); renderCard(v);
+        setTimeout(() => { const el = $(`[data-role="lbl-${b.id}-${at}"]`); el && (el.focus(), el.scrollIntoView({ block: 'center' })); }, 30);
+      };
     });
     // sketch boxes
     const sp = S.ui.sketch = Object.assign({ tool: 'pen', ink: 0, size: 1 }, S.ui.sketch || {});
@@ -613,9 +660,10 @@
       const ba = e.target.closest('[data-bact]');
       if (ba) {
         const id = ba.closest('[data-block]').dataset.block, i = c.blocks.findIndex(x => x.id === id), b = c.blocks[i];
-        if (ba.dataset.bact === 'step') { const mf = $(`[data-block="${id}"] math-field`, v); if (mf) { if (document.activeElement !== mf) { mf.focus(); mf.position = mf.lastOffset; } M.newStep(mf); } return; }
+        if (ba.dataset.bact === 'label') { const bbx = $(`[data-block="${id}"] .e-bb`, v); return bbx && bbx._label && bbx._label(); }
+        if (ba.dataset.bact === 'step') { const mf = $$(`[data-block="${id}"] math-field`, v).find(x => x === document.activeElement) || $$(`[data-block="${id}"] math-field`, v).pop(); if (mf) { if (document.activeElement !== mf) { mf.focus(); mf.position = mf.lastOffset; } M.newStep(mf); } return; }
         if (ba.dataset.bact === 'del') {
-          const empty = b.kind === 'eq' ? M.isBlank(b.latex) : b.kind === 'draw' ? window.EngSketch.isBlank(b) : !(b.body || '').trim();
+          const empty = b.kind === 'eq' ? M.isBlank(b.latex) && !(b.parts || []).some(p => (p.label || '').trim()) : b.kind === 'draw' ? window.EngSketch.isBlank(b) : !(b.body || '').trim();
           const go = () => { c.blocks.splice(i, 1); syncVars(c); touch(c); renderCard(v); };
           return empty ? go() : confirmBox('Delete this box?', `“${esc(b.heading || 'Untitled')}” and everything in it will be deleted.`, 'Delete', go);
         }
@@ -639,7 +687,7 @@
     const blocks = c.blocks.filter(b => b.kind === 'eq' ? !M.isBlank(b.latex) : b.kind === 'draw' ? !window.EngSketch.isBlank(b) : (b.body || '').trim());
     const vars = (c.vars || []).filter(v => !v.gone && (v.meaning || v.unit));
     if (!blocks.length && !vars.length) return '<p class="fine">Nothing on the back of this card yet.</p>';
-    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}"><h4>${esc(b.heading || (b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'))}</h4>${b.kind === 'eq' ? M.renderBlock(b.latex) : b.kind === 'draw' ? window.EngSketch.render(b) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
+    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}"><h4>${esc(b.heading || (b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'))}</h4>${b.kind === 'eq' ? M.renderParts(b) : b.kind === 'draw' ? window.EngSketch.render(b) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
       (vars.length ? `<section class="e-rblock"><h4>Variables</h4><ul class="e-rvars">${vars.map(v => `<li>${M.render(v.sym)} = ${esc(v.meaning || '?')}${v.unit ? ` <span class="muted">(${esc(v.unit)})</span>` : ''}</li>`).join('')}</ul></section>` : '');
   }
   function preview(c, blockId) {

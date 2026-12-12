@@ -281,5 +281,25 @@
     return gen[sym] || null;
   }
 
-  window.EngMath = { newStep: mf => { if (mf.position == null) mf.position = mf.lastOffset; newStep(mf); }, makeEditor, render, renderBlock, renderText, renderNotes, symbolsIn, suggest, normalize, isBlank, lines, parse, build };
+  /* Labels: an equation box can be split into parts, each with an optional label line above it.
+     block.parts = [{ label: text | null, latex }]; block.latex always holds all the lines together,
+     so variables, search and older code keep working. No parts = one unlabelled part. */
+  const partsOf = b => Array.isArray(b.parts) && b.parts.length ? b.parts : [{ label: null, latex: b.latex || '' }];
+  const joinParts = parts => build(parts.flatMap(p => parse(p.latex || '')).filter(r => r[0].trim() || r[1].trim()));
+  // which line of the box the cursor is on (0 = first)
+  function cursorRow(mf) {
+    const m = mf._mathfield && mf._mathfield.model; if (!m) return 0;
+    let a = m.at(mf.position), n = 0;
+    while (a && n++ < 50) { if (a.parent && a.parent.type === 'array' && a.parentBranch) return a.parentBranch[0] || 0; a = a.parent; }
+    return 0;
+  }
+  function renderParts(b) {
+    const ps = partsOf(b).filter(p => (p.label || '').trim() || !isBlank(p.latex));
+    if (!ps.some(p => (p.label || '').trim())) return renderBlock(b.latex);
+    return ps.map(p => `${(p.label || '').trim() ? `<div class="e-eqlbl">${renderText(p.label)}</div>` : ''}${renderBlock(p.latex)}`).join('');
+  }
+  function partLines(b) {
+    return partsOf(b).flatMap(p => ((p.label || '').trim() ? ['[' + p.label.trim() + ']'] : []).concat(lines(p.latex || '')));
+  }
+  window.EngMath = { partsOf, joinParts, cursorRow, renderParts, partLines, newStep: mf => { if (mf.position == null) mf.position = mf.lastOffset; newStep(mf); }, makeEditor, render, renderBlock, renderText, renderNotes, symbolsIn, suggest, normalize, isBlank, lines, parse, build };
 })();

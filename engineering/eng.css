@@ -246,3 +246,12 @@ math-field.e-mf::part(menu-toggle){display:none}
 /* the symbol bar only stays pinned while typing; scrolling down to a sketch box isn't covered by it */
 .e-card:not(:has(math-field:focus, textarea:focus, input:focus)) .e-symbar{position:relative;top:auto}
 .e-sktools{position:static}
+
+/* equation labels */
+.e-eqlrow{display:flex;gap:6px;align-items:center;margin:10px 0 4px}
+.e-eqlrow:first-child{margin-top:0}
+.e-eqlabel{flex:1;font-weight:600;font-size:14.5px;border-style:dashed;background:var(--paper)}
+.e-bb math-field + .e-eqlrow{margin-top:12px}
+.e-bb math-field + math-field{margin-top:8px}
+.e-eqlbl{font-weight:600;font-size:14px;margin:10px 0 2px;color:var(--ink)}
+.e-eqlbl:first-child{margin-top:0}
