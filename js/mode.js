@@ -5,8 +5,8 @@
 (function () {
   const KEY = 'study-mode';
   const ENG_CSS = ['engineering/vendor/mathlive/mathlive-static.css', 'engineering/eng.css?v=6'];
-  const ENG_JS = ['engineering/vendor/mathlive/mathlive.min.js', 'engineering/topics.js?v=1', 'engineering/mathedit.js?v=3', 'engineering/store.js?v=3',
-    'engineering/sketch.js?v=1', 'engineering/quiz.js?v=2', 'engineering/sample.js?v=1', 'engineering/app.js?v=6'];
+  const ENG_JS = ['engineering/vendor/mathlive/mathlive.min.js', 'engineering/topics.js?v=1', 'engineering/mathedit.js?v=3', 'engineering/store.js?v=4',
+    'engineering/sketch.js?v=1', 'engineering/quiz.js?v=2', 'engineering/sample.js?v=2', 'engineering/app.js?v=7'];
   const bar = document.getElementById('modebar'), eng = document.getElementById('eng');
   let mode = 'nursing';
   try { if (localStorage.getItem(KEY) === 'eng') mode = 'eng'; } catch (e) {}

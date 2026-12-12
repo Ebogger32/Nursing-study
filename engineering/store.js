@@ -20,6 +20,7 @@
     for (const c of s.cards) {
       c.title = c.title || ''; c.tags = Array.isArray(c.tags) ? c.tags : [];
       c.blocks = Array.isArray(c.blocks) ? c.blocks : [];
+      for (const b of c.blocks) if (b && b.kind === 'eq' && /^\s*equations?\s*$/i.test(b.heading || '')) b.heading = '';   // the old automatic title: equations now show without one
       c.vars = Array.isArray(c.vars) ? c.vars : [];
       c.varIgnore = Array.isArray(c.varIgnore) ? c.varIgnore : [];
       c.folderId = c.folderId && fids.has(c.folderId) ? c.folderId : null;   // folder gone: the card stays, at the top of its topic

@@ -326,7 +326,7 @@
   $('.e-list').addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('[data-card]')) e.preventDefault(); });
 
   /* ---------- cards ---------- */
-  function newBlock(kind, heading) { if (kind === 'draw') return { id: uid(), kind: 'draw', heading: heading || 'Worked example', h: 500, strokes: [] }; return kind === 'eq' ? { id: uid(), kind: 'eq', heading: heading || 'Equations', latex: '' } : { id: uid(), kind: 'text', heading: heading || 'Notes', body: '' }; }
+  function newBlock(kind, heading) { if (kind === 'draw') return { id: uid(), kind: 'draw', heading: heading || 'Worked example', h: 500, strokes: [] }; return kind === 'eq' ? { id: uid(), kind: 'eq', heading: heading || '', latex: '' } : { id: uid(), kind: 'text', heading: heading || 'Notes', body: '' }; }
   function newCard(topicId, folderId) {
     const t = topicId || (curTopic() !== 'all' ? curTopic() : null);
     if (!t) return pickTopic('New card: which topic?', id => newCard(id));
@@ -510,7 +510,7 @@
   }
   function blockHTML(b, i, n) {
     return `<div class="e-block" data-block="${b.id}">
-      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" aria-label="Box heading"><span class="e-kind">${b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'}</span>${b.kind === 'eq' ? '<button class="mini" data-bact="label" title="Put a label line above the line you are on">+ Label</button><button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
+      <div class="e-bh"><input type="text" class="e-bhead" data-role="h-${b.id}" value="${esc(b.heading)}" placeholder="${b.kind === 'eq' ? 'Equations (title optional)' : 'Title (optional)'}" aria-label="Box title (optional)">${b.kind === 'eq' ? '' : `<span class="e-kind">${b.kind === 'draw' ? 'Sketch' : 'Notes'}</span>`}${b.kind === 'eq' ? '<button class="mini" data-bact="label" title="Put a label line above the line you are on">+ Label</button><button class="mini" data-bact="step" title="Start the next step on a new line (same as Enter)">↵ New line</button>' : ''}
         <button class="mini" data-bact="up" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="mini" data-bact="down" ${i < n - 1 ? '' : 'disabled'} aria-label="Move down">↓</button><button class="mini" data-bact="del" aria-label="Delete box">✕</button></div>
       <div class="e-bb">${b.kind === 'eq' || b.kind === 'draw' ? '' : `<textarea rows="3" data-bid="${b.id}" placeholder="Notes. Start a line with - for a bullet. Put maths between $ signs: $\\frac{P}{A}$">${esc(b.body)}</textarea><div class="e-npre"></div>`}</div>
       ${b.kind === 'draw' ? '<p class="e-hint fine">Draw with an Apple Pencil, a finger or the mouse. With the Pencil your hand can rest on the screen. To scroll, drag outside the box. The box grows as you reach the bottom.</p>' : ''}
@@ -687,7 +687,7 @@
     const blocks = c.blocks.filter(b => b.kind === 'eq' ? !M.isBlank(b.latex) : b.kind === 'draw' ? !window.EngSketch.isBlank(b) : (b.body || '').trim());
     const vars = (c.vars || []).filter(v => !v.gone && (v.meaning || v.unit));
     if (!blocks.length && !vars.length) return '<p class="fine">Nothing on the back of this card yet.</p>';
-    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}"><h4>${esc(b.heading || (b.kind === 'eq' ? 'Equations' : b.kind === 'draw' ? 'Sketch' : 'Notes'))}</h4>${b.kind === 'eq' ? M.renderParts(b) : b.kind === 'draw' ? window.EngSketch.render(b) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
+    return blocks.map(b => `<section class="e-rblock ${b.id === hiBlock ? 'hi' : ''}">${(b.heading || '').trim() ? `<h4>${esc(b.heading)}</h4>` : ''}${b.kind === 'eq' ? M.renderParts(b) : b.kind === 'draw' ? window.EngSketch.render(b) : `<div class="e-notes">${M.renderNotes(b.body)}</div>`}</section>`).join('') +
       (vars.length ? `<section class="e-rblock"><h4>Variables</h4><ul class="e-rvars">${vars.map(v => `<li>${M.render(v.sym)} = ${esc(v.meaning || '?')}${v.unit ? ` <span class="muted">(${esc(v.unit)})</span>` : ''}</li>`).join('')}</ul></section>` : '');
   }
   function preview(c, blockId) {
@@ -901,7 +901,7 @@
             return `<label class="e-opt ${done ? (ok ? 'right' : sel ? 'wrong' : '') : ''}"><input type="${multi ? 'checkbox' : 'radio'}" name="eans" value="${i}" ${sel ? 'checked' : ''} ${done ? 'disabled' : ''}><span>${M.renderText(o)}${done && ok ? ' <b>✓ correct</b>' : ''}</span></label>`; }).join('')}</div>`}
         ${done ? `<div class="e-note2"><p><b>${right ? 'Correct.' : 'Not quite.'}</b> Answer: ${num ? `${esc(fmtNum(item.answer))} ${esc(item.unit)} <span class="muted">(within ±${item.tolerance}%)</span>` : item.answer.map(i => M.renderText(item.options[i])).join('; ')}</p>
           <div><b>Working:</b> ${M.renderText(item.rationale)}</div>
-          <p><b>Source:</b> ${c ? `${esc(untitled(c))} → ${esc(blk ? blk.heading : 'whole card')} <button class="mini" data-q="src">Open source card</button>` : 'the source card was deleted'}</p></div>` : ''}
+          <p><b>Source:</b> ${c ? `${esc(untitled(c))} → ${esc(blk ? (blk.heading || (blk.kind === 'eq' ? 'Equations' : 'Notes')) : 'whole card')} <button class="mini" data-q="src">Open source card</button>` : 'the source card was deleted'}</p></div>` : ''}
         <div class="e-row left">${done ? `<button class="primary" data-q="next">${QZ.i + 1 < QZ.order.length ? 'Next question' : QZ.mode === 'missed' ? 'Finish review' : 'See score'}</button>` : `<button class="primary" data-q="submit" ${num ? (String(picks).trim() ? '' : 'disabled') : picks.length ? '' : 'disabled'}>Submit answer</button>`}</div></div></div>`;
     const ni = $('.e-num', v);
     if (ni && !done) { ni.focus(); ni.oninput = () => { QZ.picks[qi] = ni.value; $('[data-q="submit"]', v).disabled = !ni.value.trim(); }; ni.onkeydown = e => { if (e.key === 'Enter' && ni.value.trim()) $('[data-q="submit"]', v).click(); }; }
