@@ -518,7 +518,8 @@ function dragify(el, handle, c, s, mode) {
 function fmtBody(t) {
   const out = []; let list = [];
   const flush = () => { if (list.length) out.push('<ul>' + list.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>'); list = []; };
-  for (const ln of t.split('\n')) { const m = ln.match(/^\s*[-*•]\s+(.*)/); if (m) list.push(m[1]); else { flush(); if (ln.trim()) out.push(`<p>${esc(ln)}</p>`); } }
+  // Keep blank lines the user typed to space text out (only the ones at the very start and end are dropped).
+  for (const ln of String(t || '').replace(/^\s*\n|\n\s*$/g, '').split('\n')) { const m = ln.match(/^\s*[-*•]\s+(.*)/); if (m) list.push(m[1]); else { flush(); out.push(ln.trim() ? `<p>${esc(ln)}</p>` : '<p class="gap"><br></p>'); } }
   flush(); return out.join('');
 }
 function readBackHTML(c, highlight) {
