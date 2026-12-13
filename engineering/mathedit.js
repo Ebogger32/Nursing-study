@@ -173,7 +173,8 @@
   function renderNotes(t) {
     const out = []; let list = [];
     const flush = () => { if (list.length) out.push('<ul>' + list.map(x => `<li>${renderText(x)}</li>`).join('') + '</ul>'); list = []; };
-    String(t || '').split('\n').forEach(line => { const m = line.match(/^\s*[-*•]\s+(.*)/); if (m) list.push(m[1]); else { flush(); if (line.trim()) out.push(`<p>${renderText(line)}</p>`); } });
+    // Keep blank lines the user typed to space text out (only the ones at the very start and end are dropped).
+    String(t || '').replace(/^\s*\n|\n\s*$/g, '').split('\n').forEach(line => { const m = line.match(/^\s*[-*•]\s+(.*)/); if (m) list.push(m[1]); else { flush(); out.push(line.trim() ? `<p>${renderText(line)}</p>` : '<p class="gap"><br></p>'); } });
     flush(); return out.join('');
   }
 
