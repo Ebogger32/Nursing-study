@@ -1,0 +1,49 @@
+# Keeps the free Supabase project from being paused for inactivity.
+#
+# Every 4 hours this asks the database for a list of pictures, as a visitor who
+# isn't signed in. The privacy rules mean the answer is always an empty list, so
+# it never sees or changes anyone's cards, but the database still has to do the
+# work of answering. It uses the public address and key already in config.js.
+#
+# If it stops working, the run turns red on the repository's Actions tab.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: '23 */4 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/keep-supabase-awake.yml
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask the database a question
+        run: |
+          url=$(sed -n "s/^ *supabaseUrl: *'\([^']*\)'.*/\1/p" config.js)
+          key=$(sed -n "s/^ *supabaseKey: *'\([^']*\)'.*/\1/p" config.js)
+          if [ -z "$url" ] || [ -z "$key" ]; then
+            echo "::error::Could not find the Supabase address and key in config.js"
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            status=$(curl -sS -m 30 -o reply.json -w '%{http_code}' \
+              "$url/storage/v1/object/list/card-images" \
+              -H "apikey: $key" -H 'Content-Type: application/json' \
+              -d '{"prefix":"","limit":1}') || true
+            if [ "$status" = 200 ] && jq -e 'type == "array"' reply.json > /dev/null; then
+              echo "The database answered (attempt $attempt)."
+              exit 0
+            fi
+            echo "Attempt $attempt failed with status $status: $(head -c 500 reply.json 2> /dev/null || true)"
+            sleep 20
+          done
+          echo "::error::Supabase did not answer. Check whether the project is paused at https://supabase.com/dashboard"
+          exit 1
